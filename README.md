@@ -49,6 +49,84 @@ Resizing a window with docked utility panels from code — or through accessibil
 | `NotificationToken.swift` | NotificationCenter observer token that unsubscribes on dealloc |
 | `ViewController.swift` | The document window's content area |
 
+## API reference
+
+All types run on the main actor. Three objects carry the integration; an app delegate wires them like this:
+
+    let dockStore = TabDockStore()                                  // owned here: outlives the tab service
+    tabService = TabService(initialWindowController: windowController, dockStore: dockStore)
+    dockPanelController = TabDockPanelController(store: dockStore)
+    utilityDocking = UtilityDockingController()
+    utilityDocking.documentWindows = { [weak self] in /* your NSWindows here */ }
+
+### Tabbing — `WindowController.swift`, `TabService.swift`
+
+**`protocol TabDelegate`** — the route from a document window to the service behind it:
+
+- `createTab(newWindowController:inWindow:ordered:)` — insert a new tab into a window.
+- `collectInDock(windowController:)` — park the window's tab in the Tab Dock.
+- `restoreDockedTab(id:inWindow:)` — extract a parked tab into a window, or as its own window when the target is `nil`.
+
+**`class WindowController: NSWindowController`** — one instance stays alive per tab, or the "+" button breaks:
+
+- `static func create() -> WindowController` — instantiates from the `WindowController` storyboard.
+- `var tabDelegate: TabDelegate?` — weak; the service sets it when it registers the window.
+- `newWindowForTab(_:)` — the window's "+" action; creates the next tab through `tabDelegate`.
+- `collectTabInDock(_:)` — the Dock menu's park action.
+- `inspectWindowHierarchy()` — prints the tab group to the console; demo aid.
+
+**`class TabService: TabDelegate`** — owns the live windows and the park/restore transitions:
+
+- `init(initialWindowController:dockStore:)` — registers the first window and connects the dock store.
+- `var managedWindows: [ManagedWindow]` — one entry per live window: the controller (strong reference), the window, and a close subscription. The `WindowController` in an entry keeps the tab's actions working.
+- `var mainWindow: NSWindow?` — the main window, falling back to the first managed one.
+- `func createTab(newWindowController:inWindow:ordered:)` — registers the controller, then calls `window.addTabbedWindow(_:ordered:)` and makes the tab key.
+- `func collectInDock(windowController:)` — snapshots the window, drops its management entry, detaches it from its tab group, hides it, and parks it in the dock store.
+- `func restoreDockedTab(id:inWindow:)` — takes the controller back from the store and inserts it as a tab of the target window, or shows it standalone.
+
+### Tab Dock — `TabDock.swift`
+
+**`final class TabDockStore`** (SwiftUI `@Observable`) — the parked tabs. Keep it in the app delegate so it outlives tab-service replacement:
+
+- `struct DockedTab` — `id: UUID`, `title: String`, `thumbnail: NSImage?`, and the retained `windowController`.
+- `var dockedTabs: [DockedTab]`, `var isEmpty: Bool`.
+- `func add(windowController:thumbnail:)` — park a tab.
+- `func removeTab(id:) -> WindowController?` — unpark, returning the controller.
+- `func moveTab(_:before:)` — reorder within the dock; `nil` appends.
+- `func extractAsTab(id:)` / `func extractAsWindow(id:)` — restore through the connected `tabService`.
+- `var axis: DockAxis` — `.horizontal` or `.vertical` card layout; the dock panel's picker binds to it.
+
+**`final class TabDockPanelController`** — `init(store:)`, then `togglePanel()`; hosts `TabDockView` in a floating, non-activating `NSPanel`.
+
+**`struct DockTabPayload`** — the drag payload: `tabID: UUID`, `Codable` and `Transferable` over the custom `UTType.dockedTab` (`de.christiantietze.multitabbed.docked-tab`).
+
+**`final class DockDropView: NSView`** — the document window's content view (assigned in the storyboard): accepts dock-card drops and calls `restoreDockedTab(id:inWindow:)` on the receiving window.
+
+**`extension NSWindow`** — `snapshotImage() -> NSImage?` renders the content view offscreen; call it before hiding a window you are about to park.
+
+### Utility docking — `UtilityDocking.swift`
+
+**`final class UtilityDockingController`** — creates the utility windows and runs their drags:
+
+- `var documentWindows: () -> [NSWindow]` — return your app's windows. Docking picks the visible, unoccluded one under the cursor: tabbed windows share one frame, so occlusion — not just visibility — decides.
+- `var documents: [UtilityKind: UtilityDocument]`, `func document(kind:) -> UtilityDocument` — fetch, creating on first use.
+- `func toggle(kind:)` — show or hide a floating utility; when docked, tears it away first, then hides it.
+- `func showAllInitially()` — cascade all panels near the top right of the main screen; call at launch.
+- `func beginDraggingUtility(_:)` — runs the custom drag loop: moves the panel, tears a docked panel away after a 10 pt threshold, highlights the target window's side, docks on release.
+- `func dock(_:inWindow:side:)` / `func tearAway(_:)` — move a document between its host window and its floating panel.
+
+**`final class UtilityDocument`** — one utility: its `floatingPanel` (borderless `NSPanel`, floating level) and its `panelView` — the same view instance hosted by the panel while floating and by the host window while docked — plus `panelHeight`, the height used when stacking docked panels. Callbacks: `requestDrag`, `requestClose`.
+
+**`enum UtilityKind: Int, CaseIterable`** — `.toolbox`, `.inspector`, `.snippets`, each with `title`, `buttonTitles`, and `panelWidth` (220 pt). The raw values match the Dock menu item tags.
+
+**`final class UtilityPanelView: NSView`** — the panel body: a header (title beside `UtilityCloseButton`, a gray traffic light that turns red on hover, dims and grows while pressed, and keeps its hover state across app activation changes) above `bodyView` (buttons, a status label, and an `onButtonTapped` callback). `setDockedLayout(_:)` switches between states: no border while floating (the shadow defines the edge, like a standard window), a 1 pt separator border while docked.
+
+**`final class DockingContainerView: NSView`** — swapped in as the host window's content view while any panel is docked. It positions the original content between left and right panel columns — each column one `panelWidth` wide, panels stacked top-down at their preferred heights — with 1 pt divider views against the content. `insert(_:at:)` and `remove(_:)` manage membership; when the last panel leaves, the original content view is restored. The host window's `willClose` notification tears docked panels away first, so panels never die with their host.
+
+### Observers — `NotificationToken.swift`
+
+**`final class NotificationToken`** — wraps a block-based notification observer and unregisters it in `deinit`. `NotificationCenter.observe(name:object:queue:using:)` returns one; the services hold these to watch for window closes.
+
 ## Building
 
 macOS 14 or later. From the command line:
