@@ -304,7 +304,6 @@ final class UtilityPanelView: NSView {
         layer?.cornerRadius = 10
         layer?.masksToBounds = true
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        layer?.borderWidth = 0.5
         layer?.borderColor = NSColor.separatorColor.cgColor
         [titleLabel, closeButton, bodyView].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         addSubview(titleLabel)
@@ -336,12 +335,13 @@ final class UtilityPanelView: NSView {
     }
 
     /// A docked panel is positioned manually by the docking container and
-    /// needs the full separator edge against the document background; a
-    /// floating one uses Auto Layout and a popover-like hairline.
+    /// needs the full separator edge against the document background. A
+    /// floating one has no border, like a standard window: its shadow
+    /// alone defines the edge.
     func setDockedLayout(_ docked: Bool) {
         translatesAutoresizingMaskIntoConstraints = docked
         panelWidthConstraint?.isActive = !docked
-        layer?.borderWidth = docked ? 1 : 0.5
+        layer?.borderWidth = docked ? 1 : 0
     }
 
     /// Starts a panel drag when the press lands in the header area.
