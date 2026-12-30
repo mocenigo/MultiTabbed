@@ -1,4 +1,4 @@
-//  Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
+//  Copyright © 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
 import Cocoa
 

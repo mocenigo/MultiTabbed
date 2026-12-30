@@ -1,4 +1,4 @@
-//  Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
+//  Copyright © 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 //
 //  AppKit utility windows that dock as panels on the left or right side
 //  of a document window when dragged over it, and can be torn away again.

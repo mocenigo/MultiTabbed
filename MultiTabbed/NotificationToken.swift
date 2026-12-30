@@ -1,6 +1,5 @@
 // Code via <https://oleb.net/blog/2018/01/notificationcenter-removeobserver/>
-// Copyright (c) 2018, Ole Begemann. All rights reserved.
-// Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
+// Copyright © 2018, Ole Begemann. All rights reserved.
 
 import Foundation
 
