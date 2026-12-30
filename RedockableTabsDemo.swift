@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026
+// Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
 import SwiftUI
 import UniformTypeIdentifiers
