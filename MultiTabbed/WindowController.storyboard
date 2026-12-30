@@ -30,7 +30,7 @@
         <scene sceneID="P9e-tD-7xM">
             <objects>
                 <viewController id="e5C-fb-H0y" sceneMemberID="viewController">
-                    <view key="view" id="Xpc-aK-KG8">
+                    <view key="view" customClass="DockDropView" customModule="MultiTabbed" customModuleProvider="target" id="Xpc-aK-KG8">
                         <rect key="frame" x="0.0" y="0.0" width="450" height="300"/>
                         <autoresizingMask key="autoresizingMask"/>
                     </view>

@@ -2,16 +2,25 @@
 
 import Cocoa
 
-var count = 0
-
-protocol TabDelegate: class {
+/// Route from a document window to the service that manages its tabs
+/// and docked utility panels.
+@MainActor
+protocol TabDelegate: AnyObject {
     func createTab(newWindowController: WindowController,
                    inWindow window: NSWindow,
                    ordered orderingMode: NSWindow.OrderingMode)
+    func collectInDock(windowController: WindowController)
+    func restoreDockedTab(id: UUID, inWindow targetWindow: NSWindow?)
 }
 
+/// A document window's controller. One stays alive per tab so the "+"
+/// button and the Dock menu actions keep working.
 class WindowController: NSWindowController {
 
+    /// Number of windows created so far, used for demo window titles.
+    private static var count = 0
+
+    /// Instantiates the initial window controller from the storyboard.
     static func create() -> WindowController {
         let windowStoryboard = NSStoryboard(name: "WindowController", bundle: nil)
         return windowStoryboard.instantiateInitialController() as! WindowController
@@ -19,12 +28,13 @@ class WindowController: NSWindowController {
 
     override func windowDidLoad() {
         super.windowDidLoad()
-        count += 1
-        self.window!.title = "Window #\(count)"
+        Self.count += 1
+        self.window!.title = "Window #\(Self.count)"
     }
 
     weak var tabDelegate: TabDelegate?
 
+    /// The window's "+" action: creates and inserts the next tab.
     override func newWindowForTab(_ sender: Any?) {
 
         guard let window = self.window else { preconditionFailure("Expected window to be loaded") }
@@ -37,6 +47,15 @@ class WindowController: NSWindowController {
         inspectWindowHierarchy()
     }
 
+    /// Menu bar action: parks the window of this controller in the Tab Dock.
+    @IBAction func collectTabInDock(_ sender: Any?) {
+
+        guard let tabDelegate = self.tabDelegate else { return }
+
+        tabDelegate.collectInDock(windowController: self)
+    }
+
+    /// Prints the tab group to the console for demo purposes.
     func inspectWindowHierarchy() {
         let rootWindow = self.window!
         print("Root window", rootWindow, rootWindow.title, "has tabs:")

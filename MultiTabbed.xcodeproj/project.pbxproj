@@ -14,6 +14,8 @@
 		50438B0322DF1BBC002C9F44 /* WindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50438B0222DF1BBC002C9F44 /* WindowController.swift */; };
 		50F8575D22E2FDBD00BC0BAB /* TabService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F8575C22E2FDBD00BC0BAB /* TabService.swift */; };
 		50F8575F22E2FEC600BC0BAB /* NotificationToken.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F8575E22E2FEC600BC0BAB /* NotificationToken.swift */; };
+		7A0000000000000000000001 /* TabDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000002 /* TabDock.swift */; };
+		7A0000000000000000000003 /* UtilityDocking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000004 /* UtilityDocking.swift */; };
 		50F8576122E3047000BC0BAB /* WindowController.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 50F8576022E3047000BC0BAB /* WindowController.storyboard */; };
 /* End PBXBuildFile section */
 
@@ -28,6 +30,8 @@
 		50438B0222DF1BBC002C9F44 /* WindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowController.swift; sourceTree = "<group>"; };
 		50F8575C22E2FDBD00BC0BAB /* TabService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabService.swift; sourceTree = "<group>"; };
 		50F8575E22E2FEC600BC0BAB /* NotificationToken.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationToken.swift; sourceTree = "<group>"; };
+		7A0000000000000000000002 /* TabDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabDock.swift; sourceTree = "<group>"; };
+		7A0000000000000000000004 /* UtilityDocking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDocking.swift; sourceTree = "<group>"; };
 		50F8576022E3047000BC0BAB /* WindowController.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = WindowController.storyboard; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -67,6 +71,8 @@
 				50438B0222DF1BBC002C9F44 /* WindowController.swift */,
 				50F8576022E3047000BC0BAB /* WindowController.storyboard */,
 				50F8575E22E2FEC600BC0BAB /* NotificationToken.swift */,
+				7A0000000000000000000002 /* TabDock.swift */,
+				7A0000000000000000000004 /* UtilityDocking.swift */,
 				50438AF622DF1BB0002C9F44 /* Assets.xcassets */,
 				50438AF822DF1BB0002C9F44 /* Main.storyboard */,
 				50438AFB22DF1BB0002C9F44 /* Info.plist */,
@@ -148,6 +154,8 @@
 			files = (
 				50438AF522DF1BAF002C9F44 /* ViewController.swift in Sources */,
 				50F8575F22E2FEC600BC0BAB /* NotificationToken.swift in Sources */,
+				7A0000000000000000000001 /* TabDock.swift in Sources */,
+				7A0000000000000000000003 /* UtilityDocking.swift in Sources */,
 				50438B0322DF1BBC002C9F44 /* WindowController.swift in Sources */,
 				50438AF322DF1BAF002C9F44 /* AppDelegate.swift in Sources */,
 				50F8575D22E2FDBD00BC0BAB /* TabService.swift in Sources */,
@@ -220,7 +228,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 10.14;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -276,7 +284,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 10.14;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
@@ -302,7 +310,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.christiantietze.MultiTabbed;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -323,7 +331,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.christiantietze.MultiTabbed;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};

@@ -26,7 +26,7 @@ extension NotificationCenter {
     func observe(name: NSNotification.Name?,
                  object obj: Any?,
                  queue: OperationQueue? = nil,
-                 using block: @escaping (Notification) -> ())
+                 using block: @escaping @Sendable (Notification) -> Void)
         -> NotificationToken
     {
         let token = addObserver(forName: name, object: obj, queue: queue, using: block)
