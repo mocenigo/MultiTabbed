@@ -25,3 +25,4 @@ xcuserdata/
 ## macOS
 .DS_Store
 .serena/
+build/
