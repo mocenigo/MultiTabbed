@@ -1,7 +1,7 @@
 # Programmatic NSWindow Tabbing
 
 ![Swift 6](https://img.shields.io/badge/Swift-6-blue.svg?style=flat)
-![License](https://img.shields.io/github/license/DivineDominion/NSWindow-Tabbing.svg?style=flat)
+![License](https://img.shields.io/github/license/mocenigo/MultiTabbed.svg?style=flat)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg?style=flat)
 
 A macOS demo app that shows three things you can build on top of `NSWindow`, none of them needing `NSDocument`:
@@ -33,6 +33,10 @@ Three floating utility windows — Toolbox (⌘1), Inspector (⌘2), and Snippet
 - Drag a docked panel's header away to tear it off into a floating window again. The header's close button (a gray traffic light on the left, title beside it) turns red on hover and hides the window; the menu items bring it back.
 - Docked panels belong to their host window: closing or parking the window hides its panels, and they return with it.
 
+## Known issues
+
+Resizing a window with docked utility panels from code — or through accessibility — can bounce back: the window takes the new size, then reverts. A breakpoint trace showed a pending `setFrame` arriving on the next runloop pass, so AppKit's asynchronous frame reconciliation appears to re-assert the old frame. The root cause is unknown. Mouse resizing has not shown this. Start at `DockingContainerView.relayout()` and the container's autoresizing masks in `UtilityDocking.swift`.
+
 ## Source layout
 
 | File | Responsibility |
@@ -53,8 +57,6 @@ macOS 14 or later. From the command line:
 
 or open `MultiTabbed.xcodeproj` in Xcode and run. Signing is ad-hoc, so no developer account is needed.
 
-The repo root holds two uncompiled reference sketches, `RedockableTabsDemo.swift` (SwiftUI) and `TabsDemo2.swift` (AppKit), which informed the dock features.
-
 ## License
 
-Copyright (c) 2019--2027 Christian Tietze and Roberto Avanzi. Distributed under the MIT License.
+Copyright © 2019 Christian Tietze, © 2026 Roberto Avanzi. Distributed under the MIT License.
