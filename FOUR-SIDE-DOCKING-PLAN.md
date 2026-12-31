@@ -2,11 +2,12 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 9 — revised after the ninth review round (the same
-three reviewers; round-9 verdicts — DeepSeek APPROVED FOR TESTING
+Status: ROUND 10 — revised after the tenth review round (the same
+three reviewers; round-10 verdicts — DeepSeek APPROVED FOR TESTING
 with no findings, GLM APPROVED FOR TESTING with no findings, Mistral
 CHANGES REQUIRED with one minor finding, folded in below; all three
-confirmed the round-8 folds). The plan iterates with the
+confirmed the round-9 fold substantively correct and complete). The
+plan iterates with the
 same three reviewers until no further defects are found; only then is
 it implemented, the implementation is again reviewed iteratively, and
 only then do automated UI tests run. Reviewers verify every claim
@@ -770,7 +771,9 @@ implementation, not during.
   coincide — `row.leading` above — and this codebase's own precedent
   is that a synchronous solve can catch a transition mid-flight, the
   title-pin handover's rationale; `rebuildChain` already follows the
-  all-old-down-before-new-up order today). **The refit's budget
+  all-old-down-before-new-up order today — `:686` deactivates the
+  old chain, `:722` activates the new pins, and nothing between
+  activates). **The refit's budget
   source is pinned (round 3): the restructure runs an explicit forced
   layout pass (`layoutSubtreeIfNeeded` on the container) between the
   re-pin/re-clamp and the refit** — the frames in scope mid-method
