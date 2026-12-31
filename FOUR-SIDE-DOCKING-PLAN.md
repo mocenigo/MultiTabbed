@@ -2,16 +2,16 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 10 — revised after the tenth review round (the same
-three reviewers; round-10 verdicts — DeepSeek APPROVED FOR TESTING
-with no findings, GLM APPROVED FOR TESTING with no findings, Mistral
-CHANGES REQUIRED with one minor finding, folded in below; all three
-confirmed the round-9 fold substantively correct and complete). The
-plan iterates with the
-same three reviewers until no further defects are found; only then is
-it implemented, the implementation is again reviewed iteratively, and
-only then do automated UI tests run. Reviewers verify every claim
-against the current source (`MultiTabbed/UtilityDockingDocument.swift`,
+Status: APPROVED FOR TESTING (round 11) — eleven review rounds with
+the same three reviewers ended when Mistral, DeepSeek, and GLM each
+returned APPROVED FOR TESTING with no findings on the same revision
+(rounds 2–10 folded 89 findings; every one is addressed in the text
+or explicitly deferred to an open decision below). The
+implementation may begin — in phases, per section 5 — and the
+implementation is itself reviewed iteratively by the same three
+reviewers before any automated UI tests run. Reviewers verified
+every claim against the current source
+(`MultiTabbed/UtilityDockingDocument.swift`,
 `UtilityPaletteView.swift`, `UtilityDockingLayout.swift`,
 `UtilityDockingController.swift`, `AppDelegate.swift`) and the README's
 utility-docking section.
