@@ -67,8 +67,13 @@ final class ZoneHighlightView: NSView {
         // A degenerate width draws nothing rather than an inverted rect.
         guard landingWidth > 10 else { return }
         let stripeWidth = landingWidth
+        // The badge is the drop region inset 5 pt on every side: the
+        // width already carries both horizontal insets (− 10), so the
+        // right side's x starts at the region's inner edge plus the
+        // inset — width − stripe + 5 — or the badge lands 10 pt too
+        // far left, outside a docked column's bounds.
         let zoneRect = NSRect(
-            x: side == .left ? 5 : bounds.width - stripeWidth - 5,
+            x: side == .left ? 5 : bounds.width - stripeWidth + 5,
             y: 5,
             width: stripeWidth - 10,
             height: bounds.height - 10)
