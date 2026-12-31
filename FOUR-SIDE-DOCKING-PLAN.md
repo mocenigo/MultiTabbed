@@ -2,11 +2,12 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 5 — revised after the fifth review round (the same
-three reviewers; round-5 verdicts — Mistral APPROVED FOR TESTING with
-no findings, GLM APPROVED FOR TESTING with no findings, DeepSeek
-CHANGES REQUIRED with two minor findings, both folded in below; every
-round-4 fix was confirmed by all three). The plan iterates with the
+Status: ROUND 6 — revised after the sixth review round (the same
+three reviewers; round-6 verdicts — Mistral CHANGES REQUIRED with two
+findings, DeepSeek CHANGES REQUIRED with one, GLM CHANGES REQUIRED
+with one; all three converged on the same defect, the divider inset's
+conditionality at ends facing empty sides, and all three round-5
+folds were confirmed). The plan iterates with the
 same three reviewers until no further defects are found; only then is
 it implemented, the implementation is again reviewed iteratively, and
 only then do automated UI tests run. Reviewers verify every claim
@@ -157,8 +158,10 @@ extent in scope), so the resize path derives its budgets arithmetically
 over **constants**: `side length = the container's fresh extent − the
 perpendicular thickness constants` of whatever bands the carving
 places beside it `− the divider insets D2 assigns at the ends of the
-length axis` (2 × `hitWidth` when both ends face a divider; the inset
-is a constant, exact like the others). Today's container reads
+length axis` — `hitWidth` at each end whose adjacent perpendicular
+side is **non-empty** (the identical condition to D2's inset; the
+membership arrays are exact inputs — a hidden divider protects
+nothing and its end stays flush). Today's container reads
 (fact 4) are valid only
 because columns are container-tall; under either carving with
 perpendicular bands docked, the side's own extent is strictly smaller,
@@ -255,18 +258,33 @@ untouched by a restructure:
     to the container** (full content height, as today);
   - rows: **top row's top to the container's top; bottom row's bottom
     to the container's bottom**; each row's leading/trailing to the
-    adjacent column's inner edge **+ the column divider's hitWidth
-    (8)** — the dividers' grab strips span the full container height
+    adjacent column's inner edge, **inset by the column divider's
+    hitWidth (8) while that column is non-empty** — the inset clears
+    the divider's grab strip, which spans the full container height
     and would otherwise sit over the row's edge palettes (round 5:
     the transpose of the round-1 row-divider finding, applied to the
-    column-divider side of the pair; the inset keeps every palette
-    clear of the strip, and the divider stays grabbable over the
-    band's gap);
+    column-divider side of the pair). **The inset is conditional on
+    membership (round 6, all three reviewers)**: an empty column
+    takes zero extent *and* hides its divider — a hidden view neither
+    draws nor hit-tests, so there is no strip to clear and the band
+    reaches the container's edge exactly (a first row dock hugs the
+    window edge like a first column dock does today; the
+    empty-sides-reduce-to-today property holds). The container
+    therefore stores **two pin variants per end** (flush, inset) and
+    hands over **deactivate-first** when the adjacent side's
+    membership changes (invariant 2(a)'s class; exactly one variant
+    active ever; insert and remove are event contexts). The handover
+    runs *before* the triggering dock's thickness write, so the
+    write's forced layout pass and the perpendicular refit budget the
+    post-inset extent;
   - column dividers: on the columns' inner edges, **top/bottom to the
     container** (full height, as today);
   - row dividers: on the rows' inner edges (the top row's bottom, the
-    bottom row's top), **leading/trailing to the adjacent column's
-    inner edge** — never across a column;
+    bottom row's top), **leading/trailing inset identically to the
+    row band** (the same conditional variants and handover — the
+    divider's ends clear the column dividers' strips, so **no two
+    grab strips ever overlap** and no 8×8 crossing exists to
+    hit-test-order) — never across a column;
   - content: leading/trailing to the columns' inner edges (as today);
     **top to the top row's bottom edge; bottom to the bottom row's
     top edge** (replacing today's container top/bottom pins — fact 14's
@@ -274,25 +292,33 @@ untouched by a restructure:
     per policy).
 - `.topBottomFirst`: the exact transpose — rows span the container's
   full width; columns live between the rows' inner edges, **their
-  top/bottom pins insetting by the row dividers' hitWidth the same
-  way**; row dividers span the full width; column dividers live
-  between the rows' inner edges; content top/bottom to the rows'
-  inner edges, leading/trailing to the columns' inner edges.
+  top/bottom pins carrying the same conditional inset against the
+  row dividers' hitWidths** (two variants per end, deactivate-first
+  handover on the adjacent row's membership change); row dividers
+  span the full width; column dividers live between the rows' inner
+  edges, **inset identically to the columns**; content top/bottom to
+  the rows' inner edges, leading/trailing to the columns' inner
+  edges.
 
 Uniform rule behind both policies: **the policy's bullets above are
 the complete pin assignment** — each side takes the extent the policy
 gives it from the container or from a perpendicular neighbor; there is
 no simpler formula to optimize against (round 3 corrected a summary
 sentence that contradicted the bullets: under `.sidesFirst` the
-columns pin *both* axes to the container). **Subview order (round 5):
-the dividers stay last** — today's order is `[mainContentView,
+columns pin *both* axes to the container). **Subview order (rounds
+5–6): the dividers stay last** — today's order is `[mainContentView,
 leftColumn, rightColumn, leftDivider, rightDivider]`
 (`:454–457`), the dividers drawn above and hit-tested first — and the
 rows (or, under `.topBottomFirst`, the columns) join **before** the
 dividers, as the content does, so the strips remain grabbable
-everywhere they cross a perpendicular band. With empty sides at zero
+everywhere they cross a perpendicular band. **Among the four dividers
+a fixed order is stated for determinism (column dividers, then row
+dividers)** — with the conditional insets no two strips overlap, so
+the order decides nothing today; it is pinned so an implementer never
+chooses. With empty sides at zero
 extent this reduces to today's geometry exactly (fact 14's pins,
-re-derived per axis), so two-sided layouts are pixel-identical under
+re-derived per axis, the ends flush where the adjacent side is
+empty), so two-sided layouts are pixel-identical under
 both policies (R3's safety property).
 
 Row thicknesses are required constraints (height, zero when empty)
@@ -786,7 +812,9 @@ implementation, not during.
   D ships the rail. Hidden also makes it unclickable, so no collapse
   semantics can run in a Phase-B row. The round-1 draft had B's
   checklist mirror collapse, which contradicted the hidden chevron.
-  Self-test gains PH14 (dock a row; frame stability; row thickness
+  Self-test gains PH14 (dock a row — **the first dock on a fresh
+  container, both adjacent sides empty: the band hugs the window's
+  edges exactly, no dead margins**; frame stability; row thickness
   growth), PH15 (reorder + gap in a row; index stability over live
   mid-X), PH16 (seam drag + refit in a row), PH17 (corner probes:
   docked-vs-stripe, stripe-vs-stripe, **docked-vs-docked** — a left
