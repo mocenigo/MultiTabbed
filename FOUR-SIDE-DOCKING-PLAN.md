@@ -2,12 +2,13 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 6 — revised after the sixth review round (the same
-three reviewers; round-6 verdicts — Mistral CHANGES REQUIRED with two
-findings, DeepSeek CHANGES REQUIRED with one, GLM CHANGES REQUIRED
-with one; all three converged on the same defect, the divider inset's
-conditionality at ends facing empty sides, and all three round-5
-folds were confirmed). The plan iterates with the
+Status: ROUND 7 — revised after the seventh review round (the same
+three reviewers; round-7 verdicts — Mistral CHANGES REQUIRED with one
+finding, DeepSeek CHANGES REQUIRED with two, GLM CHANGES REQUIRED
+with two; all five findings minor, and all three converged on one:
+the end-variant handover's absence from invariant 2(a)'s closed set.
+All three confirmed the round-6 conditional inset correct and
+complete). The plan iterates with the
 same three reviewers until no further defects are found; only then is
 it implemented, the implementation is again reviewed iteratively, and
 only then do automated UI tests run. Reviewers verify every claim
@@ -270,8 +271,10 @@ untouched by a restructure:
     reaches the container's edge exactly (a first row dock hugs the
     window edge like a first column dock does today; the
     empty-sides-reduce-to-today property holds). The container
-    therefore stores **two pin variants per end** (flush, inset) and
-    hands over **deactivate-first** when the adjacent side's
+    therefore stores **two pin variants per end** (flush, inset) —
+    in a named **end-variant pin store**, deactivated and activated
+    together with the rest at disposal (below) — and hands over
+    **deactivate-first** when the adjacent side's
     membership changes (invariant 2(a)'s class; exactly one variant
     active ever; insert and remove are event contexts). The handover
     runs *before* the triggering dock's thickness write, so the
@@ -323,8 +326,14 @@ both policies (R3's safety property).
 
 Row thicknesses are required constraints (height, zero when empty)
 exactly like column widths, and `deactivateConstraints` covers **all**
-of: structural pins, all four chains, all four divider sets, and all
-four thickness constraints (fact 12's audit).
+of: structural pins, all four chains, all four divider sets, all four
+thickness constraints, and **the end-variant pin store** (fact 12's
+audit, extended in round 7) — the flush/inset variants are
+membership-driven, an axis independent of the policy-dependent
+structural pins, so they live in their **own named store**, and the
+disposal enumeration names it: whichever variant is active at disposal
+binds the restored content view to the orphaned bands unless the
+store is deactivated with the rest.
 
 **Masking decision (the row-overflow-inside case).** Under
 `.sidesFirst`, a row's transient gap overflow or extreme minimum
@@ -764,20 +773,27 @@ implementation, not during.
    extent; a restructure changes constants and structural pins only.
 2. One owner per dimension via the three-state ladder's priority
    flips. Sanctioned activation exceptions, the closed set restated
-   after rounds 2 and 3: (a) **handovers** — deactivate-first, both
-   directions, so no solve sees two owners at once: the title-pin
-   handover (a real double-pin hazard, the rewrite's own repair) and
-   the row rail's header swap (the standard header set hands to the
-   rail set); (b) **the no-demand collapse contract**: a collapsed
-   palette's hidden scroll view carries no dimension demands —
-   the column's vertical-pair deactivation, kept *as the designed
-   demand-free state* (after D3's 999 change the pair would degrade
-   at headerExtent rather than conflict; the deactivation is the
-   contract, not a rescue from unsatisfiability). The row rail needs
-   no member of this class (its scroll pins all solve at rail width).
-   All run from event contexts, each with its rationale recorded at
-   the site. The scroll pair's creation priority (999, D3) is a
-   ladder tweak, not an exception.
+   after rounds 2, 3, and 6: (a) **handovers** — deactivate-first,
+   both directions, so no solve sees two owners at once: the title-pin
+   handover (a real double-pin hazard, the rewrite's own repair), the
+   row rail's header swap (the standard header set hands to the rail
+   set), and **the end-variant handover** — the flush/inset pin pair
+   at each end of the rows and row dividers under `.sidesFirst`
+   (columns and column dividers under `.topBottomFirst`), flipped on
+   the adjacent side's membership change from `insert`/`remove`;
+   "exactly one variant active ever" is load-bearing here above all —
+   two active variants pin the band's one edge to the same anchor at
+   two constants, a required 8 pt conflict, the window-frame-demand
+   class invariant 1 forbids; (b) **the no-demand collapse contract**:
+   a collapsed palette's hidden scroll view carries no dimension
+   demands — the column's vertical-pair deactivation, kept *as the
+   designed demand-free state* (after D3's 999 change the pair would
+   degrade at headerExtent rather than conflict; the deactivation is
+   the contract, not a rescue from unsatisfiability). The row rail
+   needs no member of this class (its scroll pins all solve at rail
+   width). All run from event contexts, each with its rationale
+   recorded at the site. The scroll pair's creation priority (999,
+   D3) is a ladder tweak, not an exception.
 3. Adoption hygiene at every adoption site.
 4. Structural mutations only from event contexts — insert, remove,
    restructure, collapse.
@@ -815,7 +831,13 @@ implementation, not during.
   Self-test gains PH14 (dock a row — **the first dock on a fresh
   container, both adjacent sides empty: the band hugs the window's
   edges exactly, no dead margins**; frame stability; row thickness
-  growth), PH15 (reorder + gap in a row; index stability over live
+  growth — **then the end-variant handover pair**: dock a palette
+  into a flanking column and the row's near end flips flush→inset
+  *before* the thickness write, the forced pass solving both changes,
+  and the perpendicular refit shrinks the row's members by the
+  column's width + hitWidth; tear the column palette out and the end
+  flips inset→flush, the row's extent growing with the shrink-only
+  refit a no-op), PH15 (reorder + gap in a row; index stability over live
   mid-X), PH16 (seam drag + refit in a row), PH17 (corner probes:
   docked-vs-stripe, stripe-vs-stripe, **docked-vs-docked** — a left
   column and a bottom row docked, the drop in their overlap resolving
