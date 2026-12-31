@@ -2,13 +2,13 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 7 — revised after the seventh review round (the same
-three reviewers; round-7 verdicts — Mistral CHANGES REQUIRED with one
-finding, DeepSeek CHANGES REQUIRED with two, GLM CHANGES REQUIRED
-with two; all five findings minor, and all three converged on one:
-the end-variant handover's absence from invariant 2(a)'s closed set.
-All three confirmed the round-6 conditional inset correct and
-complete). The plan iterates with the
+Status: ROUND 8 — revised after the eighth review round (the same
+three reviewers; round-8 verdicts — Mistral CHANGES REQUIRED with two
+findings, DeepSeek CHANGES REQUIRED with two, GLM CHANGES REQUIRED
+with two; all six findings minor-to-major and all three converged on
+the same pair: the end-variant store's restructure lifetime and the
+emptying remove's absence from the refit trigger list. All three
+confirmed the round-7 folds). The plan iterates with the
 same three reviewers until no further defects are found; only then is
 it implemented, the implementation is again reviewed iteratively, and
 only then do automated UI tests run. Reviewers verify every claim
@@ -216,11 +216,16 @@ leaves the perpendicular chains over-long with no refit trigger —
 clipped by D2's masking, trailing palettes and handles unreachable,
 exactly the state the refit exists to prevent. The rule: **every
 event-context thickness write — a divider drag, a grow on dock or
-insert — runs an explicit forced layout pass
+insert, an emptying remove's zeroing write — runs an explicit forced
+layout pass
 (`layoutSubtreeIfNeeded` on the container) between the write and the
 perpendicular refit, then refits the perpendicular sides' chains**
 (trailing-first give-back, budgets per this section's event-context
-rule — the forced pass makes the frames fresh). Round 4 caught the
+rule — the forced pass makes the frames fresh). The zeroing write's
+refit is a no-op by construction (emptying a side only ever *grows*
+the perpendicular extents, and the refit is shrink-only) — it stays in
+the trigger list anyway so the rule is exhaustive and the no-op outcome
+is forced-pass-protected rather than assumed. Round 4 caught the
 rule's own hazard: a constant write does not solve synchronously, so
 a refit running "immediately after writing its own constant" would
 read the perpendicular side's *pre-write* frame — the budget
@@ -328,12 +333,20 @@ Row thicknesses are required constraints (height, zero when empty)
 exactly like column widths, and `deactivateConstraints` covers **all**
 of: structural pins, all four chains, all four divider sets, all four
 thickness constraints, and **the end-variant pin store** (fact 12's
-audit, extended in round 7) — the flush/inset variants are
-membership-driven, an axis independent of the policy-dependent
-structural pins, so they live in their **own named store**, and the
-disposal enumeration names it: whichever variant is active at disposal
-binds the restored content view to the orphaned bands unless the
-store is deactivated with the rest.
+audit, extended in rounds 7–8) — the flush/inset variants' *toggle*
+is membership-driven, which is why they live in their **own named
+store** rather than the structural set, but their *contents* are
+policy-assigned (D2's transpose decides which bands' ends carry
+variants and what they anchor to: the rows' and row dividers' ends
+under `.sidesFirst`, the columns' and column dividers' under
+`.topBottomFirst`), so the restructure replaces the store together
+with the structural pins (D8). At disposal, whichever variant is
+active binds the orphaned bands *to each other* — a constraint the
+engine keeps alive after both views left the hierarchy. It cannot
+force a solve of the host window (the content view's own pins are
+structural, fact 14, and already deactivated), but it is a leak
+the container's deactivate-everything discipline exists to close, so
+the enumeration names the store.
 
 **Masking decision (the row-overflow-inside case).** Under
 `.sidesFirst`, a row's transient gap overflow or extreme minimum
@@ -740,7 +753,19 @@ implementation, not during.
   (trailing-first give-back) — a restructure that only re-pinned
   geometry without re-clamping would leave stale constants demanding
   space the new carving does not give, the exact conflict class the
-  rewrite's invariant 1 exists to prevent. **The refit's budget
+  rewrite's invariant 1 exists to prevent. **The restructure also
+  re-derives the end-variant store (round 8, all three reviewers):
+  the old policy's variants are deactivated and the new policy's are
+  activated per current membership — deactivate-first, before the
+  forced layout pass.** The store's contents are policy-assigned
+  (under `.sidesFirst` the rows' and row dividers' ends carry the
+  variants; under `.topBottomFirst` the columns' and column
+  dividers', and the rows span full width with none) — a restructure
+  that re-pinned only the structural set would leave a stale row-end
+  variant active against the new `row.leading = container.leading`
+  pin: two required pins on one edge to different anchors, the
+  double-pin required conflict invariant 2(a) forbids, surfacing at
+  the restructure's own forced pass. **The refit's budget
   source is pinned (round 3): the restructure runs an explicit forced
   layout pass (`layoutSubtreeIfNeeded` on the container) between the
   re-pin/re-clamp and the refit** — the frames in scope mid-method
@@ -836,8 +861,9 @@ implementation, not during.
   *before* the thickness write, the forced pass solving both changes,
   and the perpendicular refit shrinks the row's members by the
   column's width + hitWidth; tear the column palette out and the end
-  flips inset→flush, the row's extent growing with the shrink-only
-  refit a no-op), PH15 (reorder + gap in a row; index stability over live
+  flips inset→flush — the emptying remove's zeroing write is itself a
+  thickness write in D1's trigger list, so the forced pass runs and
+  the shrink-only refit is a no-op, the row's extent only growing), PH15 (reorder + gap in a row; index stability over live
   mid-X), PH16 (seam drag + refit in a row), PH17 (corner probes:
   docked-vs-stripe, stripe-vs-stripe, **docked-vs-docked** — a left
   column and a bottom row docked, the drop in their overlap resolving
