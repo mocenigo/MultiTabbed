@@ -2,13 +2,11 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 8 — revised after the eighth review round (the same
-three reviewers; round-8 verdicts — Mistral CHANGES REQUIRED with two
-findings, DeepSeek CHANGES REQUIRED with two, GLM CHANGES REQUIRED
-with two; all six findings minor-to-major and all three converged on
-the same pair: the end-variant store's restructure lifetime and the
-emptying remove's absence from the refit trigger list. All three
-confirmed the round-7 folds). The plan iterates with the
+Status: ROUND 9 — revised after the ninth review round (the same
+three reviewers; round-9 verdicts — DeepSeek APPROVED FOR TESTING
+with no findings, GLM APPROVED FOR TESTING with no findings, Mistral
+CHANGES REQUIRED with one minor finding, folded in below; all three
+confirmed the round-8 folds). The plan iterates with the
 same three reviewers until no further defects are found; only then is
 it implemented, the implementation is again reviewed iteratively, and
 only then do automated UI tests run. Reviewers verify every claim
@@ -765,7 +763,14 @@ implementation, not during.
   variant active against the new `row.leading = container.leading`
   pin: two required pins on one edge to different anchors, the
   double-pin required conflict invariant 2(a) forbids, surfacing at
-  the restructure's own forced pass. **The refit's budget
+  the restructure's own forced pass. **The deactivate-first
+  discipline holds *across* both sets (round 9): all old-policy
+  pins — structural and variant — are deactivated before any
+  new-policy pin is activated** (the two sets swap edges that
+  coincide — `row.leading` above — and this codebase's own precedent
+  is that a synchronous solve can catch a transition mid-flight, the
+  title-pin handover's rationale; `rebuildChain` already follows the
+  all-old-down-before-new-up order today). **The refit's budget
   source is pinned (round 3): the restructure runs an explicit forced
   layout pass (`layoutSubtreeIfNeeded` on the container) between the
   re-pin/re-clamp and the refit** — the frames in scope mid-method
