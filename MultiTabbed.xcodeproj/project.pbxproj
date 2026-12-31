@@ -15,7 +15,10 @@
 		50F8575D22E2FDBD00BC0BAB /* TabService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F8575C22E2FDBD00BC0BAB /* TabService.swift */; };
 		50F8575F22E2FEC600BC0BAB /* NotificationToken.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F8575E22E2FEC600BC0BAB /* NotificationToken.swift */; };
 		7A0000000000000000000001 /* TabDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000002 /* TabDock.swift */; };
-		7A0000000000000000000003 /* UtilityDocking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000004 /* UtilityDocking.swift */; };
+		7A0000000000000000000010 /* UtilityDockingDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000011 /* UtilityDockingDocument.swift */; };
+		7A0000000000000000000012 /* UtilityPaletteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000013 /* UtilityPaletteView.swift */; };
+		7A0000000000000000000014 /* UtilityDockingLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000015 /* UtilityDockingLayout.swift */; };
+		7A0000000000000000000016 /* UtilityDockingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000017 /* UtilityDockingController.swift */; };
 		50F8576122E3047000BC0BAB /* WindowController.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 50F8576022E3047000BC0BAB /* WindowController.storyboard */; };
 /* End PBXBuildFile section */
 
@@ -31,7 +34,10 @@
 		50F8575C22E2FDBD00BC0BAB /* TabService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabService.swift; sourceTree = "<group>"; };
 		50F8575E22E2FEC600BC0BAB /* NotificationToken.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationToken.swift; sourceTree = "<group>"; };
 		7A0000000000000000000002 /* TabDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabDock.swift; sourceTree = "<group>"; };
-		7A0000000000000000000004 /* UtilityDocking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDocking.swift; sourceTree = "<group>"; };
+		7A0000000000000000000011 /* UtilityDockingDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDockingDocument.swift; sourceTree = "<group>"; };
+		7A0000000000000000000013 /* UtilityPaletteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityPaletteView.swift; sourceTree = "<group>"; };
+		7A0000000000000000000015 /* UtilityDockingLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDockingLayout.swift; sourceTree = "<group>"; };
+		7A0000000000000000000017 /* UtilityDockingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDockingController.swift; sourceTree = "<group>"; };
 		50F8576022E3047000BC0BAB /* WindowController.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = WindowController.storyboard; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -72,7 +78,10 @@
 				50F8576022E3047000BC0BAB /* WindowController.storyboard */,
 				50F8575E22E2FEC600BC0BAB /* NotificationToken.swift */,
 				7A0000000000000000000002 /* TabDock.swift */,
-				7A0000000000000000000004 /* UtilityDocking.swift */,
+				7A0000000000000000000011 /* UtilityDockingDocument.swift */,
+				7A0000000000000000000013 /* UtilityPaletteView.swift */,
+				7A0000000000000000000015 /* UtilityDockingLayout.swift */,
+				7A0000000000000000000017 /* UtilityDockingController.swift */,
 				50438AF622DF1BB0002C9F44 /* Assets.xcassets */,
 				50438AF822DF1BB0002C9F44 /* Main.storyboard */,
 				50438AFB22DF1BB0002C9F44 /* Info.plist */,
@@ -155,7 +164,10 @@
 				50438AF522DF1BAF002C9F44 /* ViewController.swift in Sources */,
 				50F8575F22E2FEC600BC0BAB /* NotificationToken.swift in Sources */,
 				7A0000000000000000000001 /* TabDock.swift in Sources */,
-				7A0000000000000000000003 /* UtilityDocking.swift in Sources */,
+				7A0000000000000000000010 /* UtilityDockingDocument.swift in Sources */,
+				7A0000000000000000000012 /* UtilityPaletteView.swift in Sources */,
+				7A0000000000000000000014 /* UtilityDockingLayout.swift in Sources */,
+				7A0000000000000000000016 /* UtilityDockingController.swift in Sources */,
 				50438B0322DF1BBC002C9F44 /* WindowController.swift in Sources */,
 				50438AF322DF1BAF002C9F44 /* AppDelegate.swift in Sources */,
 				50F8575D22E2FDBD00BC0BAB /* TabService.swift in Sources */,
