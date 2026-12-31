@@ -2,14 +2,14 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 2 — revised after the second review round (the same three
-reviewers; 28 findings — Mistral 10, DeepSeek 11, GLM 7 — converging on
-12 unique defects, every one folded in below or explicitly deferred).
-The plan iterates with the same three reviewers until no further
-defects are found; only then is it implemented, the implementation is
-again reviewed iteratively, and only then do automated UI tests run.
-Reviewers verify every claim against the current source
-(`MultiTabbed/UtilityDockingDocument.swift`,
+Status: ROUND 3 — revised after the third review round (the same three
+reviewers; 18 findings — Mistral 8, DeepSeek 6, GLM 4 — every one folded
+in below or explicitly deferred; all three confirmed every round-2 fix
+landed). The plan iterates with the same three reviewers until no
+further defects are found; only then is it implemented, the
+implementation is again reviewed iteratively, and only then do
+automated UI tests run. Reviewers verify every claim against the
+current source (`MultiTabbed/UtilityDockingDocument.swift`,
 `UtilityPaletteView.swift`, `UtilityDockingLayout.swift`,
 `UtilityDockingController.swift`, `AppDelegate.swift`) and the README's
 utility-docking section.
@@ -115,6 +115,14 @@ recollections.
     (`minimumPaletteHeight`) is the vertical minimum — height can go
     below natural without clipping. Width cannot (no horizontal
     scroller); hence the column-width minimum is shaped-width-based.
+14. The content view pins to the columns, not the container, on the
+    horizontal axis: leading to the left column's trailing edge,
+    trailing to the right column's leading edge; top and bottom to the
+    container (`UtilityDockingLayout.swift:469–472`). The four-side
+    design re-derives all four of these per policy (D2).
+15. The panel view is layer-backed: `wantsLayer = true` with
+    `layer?.cornerRadius = 10` (`UtilityPaletteView.swift:348–349`) —
+    the AppKit pattern D2's masking reuses.
 
 ## 3. Design
 
@@ -165,6 +173,31 @@ The axis descriptor drives: `rebuildChain`, `dividerPins`,
 gap, `grow`, the thickness setter, `resizeSubviewsWithOldSize:`, and
 `updateColumnVisibility`.
 
+**Pass order inside the resize path (round 3).** Each side's derived
+length budget consumes the perpendicular bands' thickness constants —
+which the *same* `resizeSubviewsWithOldSize:` pass re-clamps. Today's
+loop interleaves per side (`for side … { setColumnWidth; fitColumn }`,
+`:508–514`), so a side's refit can budget against another side's
+one-beat-stale constant and over-squeeze — and the no-auto-restore
+policy persists the error. The resize path therefore runs in two
+sweeps: **all thickness re-clamps first, then all length refits.**
+
+**The perpendicular refit rule (round 3, found independently by two
+reviewers).** A thickness change on one axis shrinks the perpendicular
+bands' *length* extent through D2's pins — under `.sidesFirst` a
+column's growth shortens the rows; under `.topBottomFirst` a row's
+growth shortens the columns. `resizeSubviewsWithOldSize:` fires only on
+a window-frame change, so a dock's `grow`, an insert's grow, or a
+divider drag on one axis leaves the perpendicular chains over-long
+with no refit trigger — clipped by D2's masking, trailing palettes and
+handles unreachable, exactly the state the refit exists to prevent.
+The rule: **every thickness write — a divider drag, a grow on dock or
+insert, a re-clamp — refits the perpendicular sides' chains immediately
+after writing its own constant** (trailing-first give-back, budgets per
+this section), not just its own side. `resizeSubviews` states the same
+rule as pass order (above); the restructure states it as its own step
+(D8).
+
 **Phase A delivers this refactor with no behavior change.** With only
 left/right dockable, side-view-own-extent budgets equal today's
 container budgets (fact 4), so PH0–PH13 must reproduce and S0–S8
@@ -199,20 +232,24 @@ untouched by a restructure:
     inner edge** — never across a column;
   - content: leading/trailing to the columns' inner edges (as today);
     **top to the top row's bottom edge; bottom to the bottom row's
-    top edge** (replacing today's container pins — the reduction is
-    facts 4/12's contract, re-derived per axis).
+    top edge** (replacing today's container top/bottom pins — fact 14's
+    horizontal pins carry over unchanged, the vertical pair re-derives
+    per policy).
 - `.topBottomFirst`: the exact transpose — rows span the container's
   full width; columns live between the rows' inner edges; row dividers
   span the full width; column dividers live between the rows' inner
   edges; content top/bottom to the rows' inner edges, leading/trailing
   to the columns' inner edges.
 
-Uniform rule behind both policies: **the content view pins to the four
-side views' inner edges, and each side's pins reach the container only
-along its own axis**; the perpendicular extent comes from the
-policy-assigned neighbor. With empty sides at zero extent this reduces
-to today's geometry exactly, so two-sided layouts are pixel-identical
-under both policies (R3's safety property).
+Uniform rule behind both policies: **the policy's bullets above are
+the complete pin assignment** — each side takes the extent the policy
+gives it from the container or from a perpendicular neighbor; there is
+no simpler formula to optimize against (round 3 corrected a summary
+sentence that contradicted the bullets: under `.sidesFirst` the
+columns pin *both* axes to the container). With empty sides at zero
+extent this reduces to today's geometry exactly (fact 14's pins,
+re-derived per axis), so two-sided layouts are pixel-identical under
+both policies (R3's safety property).
 
 Row thicknesses are required constraints (height, zero when empty)
 exactly like column widths, and `deactivateConstraints` covers **all**
@@ -222,20 +259,26 @@ four thickness constraints (fact 12's audit).
 **Masking decision (the row-overflow-inside case).** Under
 `.sidesFirst`, a row's transient gap overflow or extreme minimum
 overflow spills toward the right column's inner edge — *inside* the
-window, where nothing clips it today (fact 10). `clipsToBounds` clips
-**drawing only**; it does not stop a subview from *hit-testing* outside
-its superview's bounds. The side views (`PaletteColumnView`,
-`PaletteRowView`) therefore mask twice: `clipsToBounds = true` (the
-drawing clip), **and an explicit `hitTest` clamp** that returns `nil`
-for points outside the view's own bounds — otherwise an overflowing
-row member's buttons would still click through over a perpendicular
-column's content. (`masksToBounds` without `wantsLayer` would be a
-no-op; the plan uses the view-level `clipsToBounds`, and the checklist
-probes the click-through case explicitly.) For columns the drawing clip
-changes nothing visible (their overflow was already outside the
-window); for rows both mechanisms prevent drawing and hit-testing over
-a perpendicular band. The accepted extreme (overflow persists when even
-minimums cannot fit) remains, now clipped at the side's own edge.
+window, where nothing clips it today (fact 10). The side views
+(`PaletteColumnView`, `PaletteRowView`) therefore mask twice, with the
+AppKit mechanisms (round 3 corrected the API: `clipsToBounds` is
+UIKit's `UIView`; `NSView` has no such property):
+
+- **drawing**: `wantsLayer = true` + `layer.masksToBounds = true` —
+  the same pattern the panel view already uses for its rounded corners
+  (fact 15);
+- **events**: an explicit `hitTest` clamp that returns `nil` for points
+  outside the view's own bounds — AppKit hit-testing does not consult
+  the layer mask, so without the clamp an overflowing row member's
+  buttons would still click through over a perpendicular column's
+  content.
+
+The checklist probes the click-through case explicitly. For columns
+the drawing mask changes nothing visible (their overflow was already
+outside the window); for rows both mechanisms prevent drawing and
+hit-testing over a perpendicular band. The accepted extreme (overflow
+persists when even minimums cannot fit) remains, now clipped at the
+side's own edge.
 
 ### D3 — The rows' machinery (the rotation)
 
@@ -270,7 +313,11 @@ policy-blind):
   minimum has no row analog because a row's *height* is shared, not
   per-palette. Clamp precedence mirrors fact 5 exactly (the
   window-holds cap outer, wins over the minimum); the vertical space
-  the carving leaves is the available extent.
+  the carving leaves is the available extent. Every thickness write —
+  this divider's included — refits the perpendicular sides (D1's
+  perpendicular refit rule): under `.topBottomFirst` growing the row
+  shortens the columns, whose chains give height back so their handles
+  stay reachable.
 - **Refit** (the "all others give back" policy rotated): after a
   growth or a window resize, the other palettes give back width
   trailing-first, each down to its own minimum — in a row the
@@ -284,7 +331,13 @@ policy-blind):
   the newcomer's floating height)` — capped at the available extent;
   a later, taller member grows the row, exactly as a wider palette
   grows a column. The palette's floating height is the carried
-  constant (§D5's table).
+  constant (§D5's table). The grow refits the perpendicular sides
+  where the carving makes them shrink (D1's perpendicular refit
+  rule): under `.topBottomFirst` growing the row shortens the
+  columns, whose chains give height back so their bottom handles
+  stay reachable; under `.sidesFirst` the columns are container-tall
+  and only the content yields — but the *column* side's grows and
+  divider drags shorten the rows, which refit by the same rule.
 - **Insertion gap & reordering**: the slot's size is the palette's
   *length* dimension plus the divider (width constant + 7 in a row;
   height constant + 7 in a column — the round-1 draft's gapHeight was
@@ -354,17 +407,22 @@ docked bands), deterministic and complete:
    cursor over that overlap falls through to the next candidate.
 2. If exactly one candidate remains, it wins.
 3. If two remain (different axes — one axis cannot produce two
-   candidates), the **deepest penetration** wins. Penetration is the
-   cursor's depth **from the region's outer edge** — for a horizontal
-   side, `cursor.x − frame.minX` from the left / `frame.maxX − cursor.x`
-   from the right; for a vertical side, the same measure against the
-   content rect's top/bottom edges — never "distance past the inner
-   boundary", which is sign-inverted (a cursor deep inside a region is
-   *before* its inner boundary, not past it). The larger depth wins:
-   the side the cursor is deeper into is the one the drag is aiming
-   at. Depths are absolute distances in points, comparable across
-   candidates even when their regions have different widths.
-4. Ties (equal penetration within 0.5 pt) break in the fixed order
+   candidates), the **nearest window edge wins**. The measure is the
+   cursor's distance to the candidate's window edge — for a horizontal
+   side, `cursor.x − frame.minX` from the left / `frame.maxX −
+   cursor.x` from the right; for a vertical side, the same measure
+   against the content rect's top/bottom edges — and the **smaller
+   distance wins**: the cursor hugging the left edge inside the top
+   stripe's reach is aiming at the left, exactly as the two-sided
+   story's edge-hugging drag docks left. (Round 3 caught an inversion
+   here: "deepest penetration" rebased onto the outer edge with
+   *larger wins* picks the side whose edge is *farther* from the
+   cursor — nearest the region's exit, the least aimed-at side — so
+   the canonical drag-along-the-left-edge gesture inside the top
+   stripe's reach resolved TOP. Depth-from-outer-edge and
+   larger-wins contradict; nearest-edge is the rule the gesture
+   demands.)
+4. Ties (equal distance within 0.5 pt) break in the fixed order
    left, right, top, bottom.
 
 `dropTarget`'s first-match loop (fact 8) is replaced by this
@@ -406,17 +464,36 @@ when it enters the tree — the invariant the round-1 reviewers flagged
 as the collapse-class hazard if guessed wrong.
 
 **The constant plumbing, rotated (facts 3's mirror).** One rule added
-in round 2: **every width-shaping operation in a row — seam drag,
-trailing-handle drag, rail collapse/expand — writes both
-`widthConstant` (the live, owned constant) *and* `currentWidth`.**
-Today `currentWidth` is written only by the floating side grips, and
-the column path *reads* it in two places (`growColumn`, `:851`;
-`setColumnWidth`'s minimum, `:670`). Without the sync, a palette
-seam-shaped in a row and then torn away would restore its pre-dock
-floating width (`tearAway`'s `max(contentWidth, currentWidth)` reading
-a stale value), and a re-dock into a column would grow toward a width
-the row never shaped. With it, `tearAway`'s existing read needs no new
-path and the column dock sees the shaped width.
+in round 2 and corrected in round 3: **every width-shaping operation
+in a row — seam drag, trailing-handle drag, the refit's give-back
+writes — writes both `widthConstant` (the live, owned constant) *and*
+`currentWidth`.** Today `currentWidth` is written only by the floating
+side grips, and the column path *reads* it in two places
+(`growColumn`, `:851`; `setColumnWidth`'s minimum, `:670`). Without
+the sync, a palette seam-shaped in a row and then torn away would
+restore its pre-dock floating width (`tearAway`'s
+`max(contentWidth, currentWidth)` reading a stale value), and a
+re-dock into a column would grow toward a width the row never shaped.
+With it, `tearAway`'s existing read needs no new path and the column
+dock sees the shaped width. The **refit's give-back writes join the
+list** (round 3): the refit squeezes widths on every window resize,
+and a squeeze that does not sync leaves `currentWidth` at its
+pre-squeeze value — the same staleness class one paragraph up,
+reached through the refit path. The sync is the exact row analog of
+the column model, where fitColumn's squeezes persist into tear-away
+through the live `heightConstant`.
+
+**The rail is exempt from the sync (round 3).** Rail collapse/expand
+writes `widthConstant` (and `expandedWidth`/`expandedHeight` per D6)
+but **never `currentWidth`**, which keeps the palette's *expanded*
+shaped width. Were the rail to sync, a still-collapsed rail torn away
+or re-docked into a column would carry the 30 pt rail width: the
+column's minimum would floor at `max(30, 120)` while the palette's
+`contentWidth` is larger, `growColumn` could not recover it, and the
+palette would squeeze below its content width with no horizontal
+scroller — the one clipping the design forbids. A rail always travels
+expanded (`beginDraggingUtility` un-collapses before `tearAway`), so
+the carried width is the shaped one.
 
 | transition | owned dimension (length) | yielding dimension (thickness) |
 | --- | --- | --- |
@@ -444,14 +521,18 @@ per-axis dispatch:
   (`:861`);
 - `ZoneHighlightView.draw`'s x ternary (`:74`);
 - `ColumnDividerView`'s drag direction and draw line (`:347, :373`);
-- **`PaletteDividerView`'s vertical-only arithmetic** — the `-dy` drag
-  delta, the `resizeUpDown` cursor, and the horizontal grip pill carry
-  no side test at all; in a row the seam reads `dx`, sets the
-  horizontal cursor, and draws a vertical pill (D3's axis dispatch);
+- **`PaletteDividerView`'s vertical-only arithmetic** — the seam
+  branch's `-dy` drag delta, `resizeUpDown` cursor, and horizontal
+  grip pill carry no side test at all; in a row the seam reads `dx`,
+  sets the horizontal cursor, and draws a vertical pill (D3's axis
+  dispatch). The **trailing-handle branch** is vertical-only the same
+  way: `above.panelView.frame.minY` (`:183`), `column.bounds.height`
+  (`:184`), and `maxHeight = max(minimum, columnHeight − paletteTop −
+  dividerHeight)` (`:223`) become minX/width reads in a row;
 - **the opposite-side ternaries** — `setColumnWidth`'s and
   `growColumn`'s `side == .left ? .right : .left` (`:671`, `:856`)
-  silently map `.top`/`.bottom` to `.right`; each becomes a per-axis
-  neighbor lookup (left↔right, top↔bottom);
+  silently map `.top`/`.bottom` to **`.left`** (the else branch);
+  each becomes a per-axis neighbor lookup (left↔right, top↔bottom);
 - **the controller's drag-session flag** — D8's defer-and-apply reads
   it; the audit keeps it visible so the restructure's session check
   stays in the four-way review;
@@ -495,8 +576,12 @@ Mechanics, specified against facts 11 and 13:
   *palette's own edges*: at rail width the clip view is 30 pt wide,
   the body inside simply has no visible viewport — every pin solves.
   No new deactivation exception arises in a row rail. (A column's
-  collapse keeps today's sanctioned vertical-pair deactivation — at
-  headerExtent that pair genuinely crosses the header's pins.)
+  collapse keeps today's sanctioned vertical-pair deactivation —
+  reclassified in round 3: after the 999 change that pair would
+  *degrade* at headerExtent rather than conflict, so the deactivation
+  is not an unsatisfiability rescue but the **no-demand collapse
+  contract** — a hidden scroll view carries no height demands by
+  design. See invariant 2(b).)
 - The header's required pins cannot fit a 30 pt rail (close 8 + 18 +
   6 + 18 + … ≈ 50). The rail swaps in a stored alternative header
   set — close: leading 6 / top 6; chevron: centered under close —
@@ -536,14 +621,19 @@ implementation, not during.
 
 - **Defer-and-apply.** The `carvingOrder` setter **stores the policy
   immediately and defers the restructure while a drag session is
-  live** — the restructure runs at the session's end, instead of the
-  round-1 refusal (a user who toggles mid-drag should not lose the
-  click; the deferred apply is at most one gesture late). The
-  controller's session flag is the deferral's trigger and is listed in
-  the D5a audit. When the restructure runs, it **closes the insertion
-  gap first** on every container (the gap pin survives a structural
-  rebuild; an open gap against pre-restructure geometry is
-  meaningless).
+  live** — the restructure runs at the session's end. Round 3 pinned
+  its nature: this is a **programmatic-safety property, not a user
+  interaction** — a menu click cannot reach the setter mid-drag (the
+  tracking loop dequeues only mouse events, and its `.leftMouseDown`
+  case exists precisely because queued clicks arrive late and end the
+  drag before redispatching), so the reachable mid-session callers
+  are programmatic: the Debug item's key equivalent (below), an lldb
+  setter call, or the self-test. The round-2 "user should not lose
+  the click" rationale is withdrawn. The controller's session flag is
+  the deferral's trigger and is listed in the D5a audit. When the
+  restructure runs, it **closes the insertion gap first** on every
+  container (the gap pin survives a structural rebuild; an open gap
+  against pre-restructure geometry is meaningless).
 - Restructure is a controller operation run from event contexts only
   (launch wiring, a menu action, or a drag session's end — all event
   contexts; invariant 4 note from round 1).
@@ -556,15 +646,27 @@ implementation, not during.
   (trailing-first give-back) — a restructure that only re-pinned
   geometry without re-clamping would leave stale constants demanding
   space the new carving does not give, the exact conflict class the
-  rewrite's invariant 1 exists to prevent.
+  rewrite's invariant 1 exists to prevent. **The refit's budget
+  source is pinned (round 3): the restructure runs an explicit forced
+  layout pass (`layoutSubtreeIfNeeded` on the container) between the
+  re-pin/re-clamp and the refit** — the frames in scope mid-method
+  are pre-restructure stale, and a refit reading them would measure
+  the old carving, under-shrink, and overflow into D2's mask. After
+  the forced pass every side extent is fresh, so the refit uses D1's
+  event-context rule unchanged.
 - A container created after a policy change inherits the current
   policy (`installContainerIfNeeded` passes it; round 1's draft let
   fresh containers default silently).
 - **Runtime driver:** Dock ▸ "Toggle Carving Order (Debug)" with
   `validateMenuItem` state, mirroring the left-docking toggle — the
   mid-run restructure path ships exercised (round 1's draft had no
-  driver). Toggling mid-drag exercises the deferral: the menu state
-  flips immediately, the geometry follows at the drag's end.
+  driver). The item **gains a key equivalent** (the left-docking
+  toggle's empty `keyEquivalent` would leave the deferral undrivable:
+  a menu-bar click cannot land mid-drag, while key-equivalent
+  dispatch fires during event tracking — round 3). The checklist's
+  mid-drag step presses the key during a drag and verifies the
+  restructure lands at the drag's end; the lldb mid-drag setter is
+  the named fallback driver.
 
 ## 4. Invariants (rotated, not weakened; the audit list)
 
@@ -574,23 +676,28 @@ implementation, not during.
    extent; a restructure changes constants and structural pins only.
 2. One owner per dimension via the three-state ladder's priority
    flips. Sanctioned activation exceptions, the closed set restated
-   after round 2: (a) **handovers** — deactivate-first, both
+   after rounds 2 and 3: (a) **handovers** — deactivate-first, both
    directions, so no solve sees two owners at once: the title-pin
    handover (a real double-pin hazard, the rewrite's own repair) and
    the row rail's header swap (the standard header set hands to the
-   rail set); (b) **unsatisfiability deactivations**: collapse's
-   vertical-pair deactivation *in columns* (the pair genuinely
-   crosses the header pins at headerExtent) — the row rail needs no
-   member of this class (its scroll pins all solve at rail width).
+   rail set); (b) **the no-demand collapse contract**: a collapsed
+   palette's hidden scroll view carries no dimension demands —
+   the column's vertical-pair deactivation, kept *as the designed
+   demand-free state* (after D3's 999 change the pair would degrade
+   at headerExtent rather than conflict; the deactivation is the
+   contract, not a rescue from unsatisfiability). The row rail needs
+   no member of this class (its scroll pins all solve at rail width).
    All run from event contexts, each with its rationale recorded at
    the site. The scroll pair's creation priority (999, D3) is a
    ladder tweak, not an exception.
 3. Adoption hygiene at every adoption site.
 4. Structural mutations only from event contexts — insert, remove,
    restructure, collapse.
-5. Side views mask their bounds twice — `clipsToBounds` for drawing
-   and an explicit `hitTest` clamp for events: transient gap overflow
-   and extreme overflow clip at the side's own edge; nothing draws or
+5. Side views mask their bounds twice — a layer mask
+   (`wantsLayer = true` + `layer.masksToBounds = true`, the panel's own
+   pattern) for drawing, and an explicit `hitTest` clamp for events
+   (AppKit hit-testing ignores the mask): transient gap overflow and
+   extreme overflow clip at the side's own edge; nothing draws or
    hit-tests over a perpendicular band.
 
 ## 5. Implementation phases and acceptance
@@ -603,45 +710,63 @@ implementation, not during.
   solved side extents the old container reads would have produced,
   logged side by side, so the refactor provably changed no geometry.
 - **B — rows.** `PaletteRowView`, rotated dividers (the axis-
-  dispatched seam arithmetic), chains, refit, seam, gap, insertion;
-  top/bottom drop regions and highlight; corner resolution; masking
-  (drawing clip + hit-test clamp); the three-state ladder and the
-  constant plumbing with the `currentWidth` sync; the scroll pair's
-  999 priority. **Collapse is not in B**: the chevron stays hidden
-  while docked in a row (`isHidden = !docked`, axis-blind) until
-  Phase D ships the rail — the round-1 draft had B's checklist
-  mirror collapse, which contradicted the hidden chevron. Self-test
-  gains PH14 (dock a row; frame stability; row thickness growth),
-  PH15 (reorder + gap in a row; index stability over live mid-X),
-  PH16 (seam drag + refit in a row), PH17 (corner probes:
+  dispatched seam and handle arithmetic), chains, refit, seam, gap,
+  insertion; top/bottom drop regions and highlight; corner
+  resolution; masking (layer mask + hit-test clamp); the
+  three-state ladder and the constant plumbing with the
+  `currentWidth` sync (rail-exempt, refit included); the scroll
+  pair's 999 priority; the perpendicular refit (D1's rule — under
+  the phase's `.sidesFirst`-shaped pins, column grows and divider
+  drags refit the rows). **Collapse is not in B**: the chevron stays
+  hidden while docked in a row — through an **explicit row case in
+  `setDockedLayout`** (the axis-blind `isHidden = !docked` the
+  round-2 text cited *shows* the chevron: docked is true for `.row`;
+  hiding needs the row case, as D6's fallback states) — until Phase
+  D ships the rail. Hidden also makes it unclickable, so no collapse
+  semantics can run in a Phase-B row. The round-1 draft had B's
+  checklist mirror collapse, which contradicted the hidden chevron.
+  Self-test gains PH14 (dock a row; frame stability; row thickness
+  growth), PH15 (reorder + gap in a row; index stability over live
+  mid-X), PH16 (seam drag + refit in a row), PH17 (corner probes:
   docked-vs-stripe, stripe-vs-stripe, **docked-vs-docked** — a left
   column and a bottom row docked, the drop in their overlap resolving
-  by penetration — penetration, tie order, disabled-side fallthrough),
-  PH18 (cross-axis re-dock: column→row and row→column, verifying the
-  plumbing table's carries — the shaped height into the row, the
-  synced `currentWidth` into the column). Checklist gains the mirrors
+  by nearest edge — nearest-edge, tie order, disabled-side
+  fallthrough), PH18 (cross-axis re-dock: column→row and row→column,
+  verifying the plumbing table's carries — the shaped height into
+  the row, the synced `currentWidth` into the column; a squeezed
+  palette carries its squeezed width). Checklist gains the mirrors
   of S1 (row dock frame stability), S2/S3 (stacking, handles,
   scrolling in rows — no collapse steps), S6 (drop discipline for
   top/bottom), S7 (the new region keys), S8 (window narrowed with
   rows — refit; window close with row-docked palettes — teardown),
-  and the **masking hit-test probe**: with a row's accepted-extreme
-  overflow reaching a column's band, a click in the overlap hits the
-  column's content, never the clipped row member.
+  the **cross-axis refit step**: with a row docked, widen a column
+  by its divider — the row's palettes give width back
+  (trailing-first) so the row fits between the columns and its
+  trailing handle stays reachable; and the **masking hit-test
+  probe**: with a row's accepted-extreme overflow reaching a
+  column's band, a click in the overlap hits the column's content,
+  never the clipped row member.
 - **C — carving order.** The policy enum, restructure
-  (defer-and-apply, gap-closing, all-sides re-clamp + refit),
-  inheritance on container install, the Debug menu driver, the
-  launch wiring. Self-test gains PH19 (restructure with both
-  orientations docked: window frame identical, all four bands'
-  geometry solved, gap closed, re-clamp + refit after; a mid-drag
-  toggle defers and applies at the drag's end). Checklist: toggle
-  mid-run with mixed docked sides; toggle mid-drag (deferred apply);
-  launch under both policies; a fresh window after a toggle inherits
-  the policy.
+  (defer-and-apply, gap-closing, forced layout pass, all-sides
+  re-clamp + refit), inheritance on container install, the Debug
+  menu driver with its key equivalent, the launch wiring. Self-test
+  gains PH19 (restructure with both orientations docked: window
+  frame identical, all four bands' geometry solved, gap closed,
+  forced layout pass, re-clamp + refit after — the deferral itself
+  is exercised programmatically: set the policy with the session
+  flag up, assert the restructure waits, end the session, assert it
+  ran — the self-test cannot run modal drags, so it drives the flag
+  seam directly). Checklist: toggle mid-run with mixed docked
+  sides; toggle mid-drag — press the Debug item's key equivalent
+  during a drag, verify the restructure lands at the drag's end
+  (lldb mid-drag setter as the fallback driver); launch under both
+  policies; a fresh window after a toggle inherits the policy.
 - **D — collapse in rows** (the rail, or the fallback if rejected):
   PH20 (rail collapse/expand in a row; refit accounting; seam/handle
-  inert rules; the slot width; tear-away from a rail; the deactivate-
-  first header swap in both directions) and its checklist mirror.
-  With the rail, the chevron unhides for row-docked palettes.
+  inert rules; the slot width; tear-away from a rail — the carried
+  width is the shaped one, `currentWidth` never 30; the
+  deactivate-first header swap in both directions) and its checklist
+  mirror. With the rail, the chevron unhides for row-docked palettes.
 - **E — README (the four-side story, the carving policy, corner rules,
   the tear-away promises per axis), API reference, HANDOFF.**
 
@@ -653,9 +778,14 @@ self-test's relationships holding at any restored window size.
 ## 6. Open decisions (recommendations; the user settles)
 
 1. Collapse in rows: the rail (recommended, fully specified in D6) or
-   the no-chevron fallback?
-2. Corner resolution as specified in D4 (candidates → penetration →
-   fixed order, disabled bands occupied-not-candidates)?
+   the no-chevron fallback? (Round-3 note: with the chevron now
+   hidden for rows in Phase B either way, the fallback is the smaller
+   delta — it keeps Phase B's state forever instead of unhiding with
+   the rail in Phase D.)
+2. Corner resolution as specified in D4 (candidates → nearest window
+   edge → fixed order, disabled bands occupied-not-candidates)? (The
+   round-3 inversion fix realigned the arithmetic with the rule's
+   words, so the decision is settleable as written.)
 3. Default carving order `.sidesFirst`?
 4. `minimumMainHeight = 120`, and the deliberate 44-vs-120 floor
    asymmetry (D7)?
