@@ -2,16 +2,15 @@
 
 Copyright 2026 Roberto Avanzi. All rights reserved. Distributed under the MIT License.
 
-Status: ROUND 4 — revised after the fourth review round (the same
-three reviewers; 12 findings — Mistral 3, DeepSeek 6, GLM 3 — every
-one folded in below; all three confirmed every round-3 fix landed,
-and the three verdicts converged on two defects: the perpendicular
-refit's unpinned budget source and the key-equivalent driver claim).
-The plan iterates with the same three reviewers until no further
-defects are found; only then is it implemented, the implementation is
-again reviewed iteratively, and only then do automated UI tests run.
-Reviewers verify every claim against the current source
-(`MultiTabbed/UtilityDockingDocument.swift`,
+Status: ROUND 5 — revised after the fifth review round (the same
+three reviewers; round-5 verdicts — Mistral APPROVED FOR TESTING with
+no findings, GLM APPROVED FOR TESTING with no findings, DeepSeek
+CHANGES REQUIRED with two minor findings, both folded in below; every
+round-4 fix was confirmed by all three). The plan iterates with the
+same three reviewers until no further defects are found; only then is
+it implemented, the implementation is again reviewed iteratively, and
+only then do automated UI tests run. Reviewers verify every claim
+against the current source (`MultiTabbed/UtilityDockingDocument.swift`,
 `UtilityPaletteView.swift`, `UtilityDockingLayout.swift`,
 `UtilityDockingController.swift`, `AppDelegate.swift`) and the README's
 utility-docking section.
@@ -107,8 +106,13 @@ recollections.
     a vertical scroller and no horizontal scroller
     (`UtilityPaletteView.swift:308–309`). The header pins
     (close leading 8, close centerY, chevron leading after close + 6,
-    chevron centerY, title top 8, title leading after close/chevron)
-    are required and always active.
+    chevron centerY, title top 8) are required and always active;
+    the **title-leading pair** (`titleLeadingAfterClose` /
+    `titleLeadingAfterChevron`) is required but **mutually
+    exclusive** — every dock/float handover deactivates one and
+    activates the other (`:449–453`, "with both pins active the title
+    would be pinned to two places at once"); whichever layout is in
+    play is the active one.
 12. `deactivateConstraints` covers structural pins + both chains + the
     two width constraints (`:523–526`). `isEmpty` tests both document
     arrays (`:497`); `hostWindowWillClose` iterates
@@ -152,7 +156,10 @@ is stale (pre-solve; the container's own `bounds` are the only fresh
 extent in scope), so the resize path derives its budgets arithmetically
 over **constants**: `side length = the container's fresh extent − the
 perpendicular thickness constants` of whatever bands the carving
-places beside it. Today's container reads (fact 4) are valid only
+places beside it `− the divider insets D2 assigns at the ends of the
+length axis` (2 × `hitWidth` when both ends face a divider; the inset
+is a constant, exact like the others). Today's container reads
+(fact 4) are valid only
 because columns are container-tall; under either carving with
 perpendicular bands docked, the side's own extent is strictly smaller,
 and any container-based budget overflows the side's floor.
@@ -248,7 +255,13 @@ untouched by a restructure:
     to the container** (full content height, as today);
   - rows: **top row's top to the container's top; bottom row's bottom
     to the container's bottom**; each row's leading/trailing to the
-    adjacent column's inner edge;
+    adjacent column's inner edge **+ the column divider's hitWidth
+    (8)** — the dividers' grab strips span the full container height
+    and would otherwise sit over the row's edge palettes (round 5:
+    the transpose of the round-1 row-divider finding, applied to the
+    column-divider side of the pair; the inset keeps every palette
+    clear of the strip, and the divider stays grabbable over the
+    band's gap);
   - column dividers: on the columns' inner edges, **top/bottom to the
     container** (full height, as today);
   - row dividers: on the rows' inner edges (the top row's bottom, the
@@ -260,17 +273,24 @@ untouched by a restructure:
     horizontal pins carry over unchanged, the vertical pair re-derives
     per policy).
 - `.topBottomFirst`: the exact transpose — rows span the container's
-  full width; columns live between the rows' inner edges; row dividers
-  span the full width; column dividers live between the rows' inner
-  edges; content top/bottom to the rows' inner edges, leading/trailing
-  to the columns' inner edges.
+  full width; columns live between the rows' inner edges, **their
+  top/bottom pins insetting by the row dividers' hitWidth the same
+  way**; row dividers span the full width; column dividers live
+  between the rows' inner edges; content top/bottom to the rows'
+  inner edges, leading/trailing to the columns' inner edges.
 
 Uniform rule behind both policies: **the policy's bullets above are
 the complete pin assignment** — each side takes the extent the policy
 gives it from the container or from a perpendicular neighbor; there is
 no simpler formula to optimize against (round 3 corrected a summary
 sentence that contradicted the bullets: under `.sidesFirst` the
-columns pin *both* axes to the container). With empty sides at zero
+columns pin *both* axes to the container). **Subview order (round 5):
+the dividers stay last** — today's order is `[mainContentView,
+leftColumn, rightColumn, leftDivider, rightDivider]`
+(`:454–457`), the dividers drawn above and hit-tested first — and the
+rows (or, under `.topBottomFirst`, the columns) join **before** the
+dividers, as the content does, so the strips remain grabbable
+everywhere they cross a perpendicular band. With empty sides at zero
 extent this reduces to today's geometry exactly (fact 14's pins,
 re-derived per axis), so two-sided layouts are pixel-identical under
 both policies (R3's safety property).
