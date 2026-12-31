@@ -187,9 +187,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let snippets = utilityDocking.document(kind: .snippets)
         let inspector = utilityDocking.document(kind: .inspector)
         let toolbox = utilityDocking.document(kind: .toolbox)
+        // The column's width after each dock, against the palettes'
+        // shaped and solved widths: the column must equal the widest
+        // palette exactly — never a few points more.
+        func logWidths(_ step: Int) {
+            guard let container = window.contentView as? DockingContainerView else { return }
+            container.layoutSubtreeIfNeeded()
+            log("SELFTEST W\(step) colW=\(container.columnWidth(for: .right)) A_w=\(snippets.panelView.frame.width) B_w=\(inspector.panelView.frame.width) C_w=\(toolbox.panelView.frame.width) A_cw=\(snippets.currentWidth) B_cw=\(inspector.currentWidth) C_cw=\(toolbox.currentWidth)")
+        }
         utilityDocking.dock(snippets, inWindow: window, side: .right, at: 0)
+        logWidths(1)
         utilityDocking.dock(inspector, inWindow: window, side: .right, at: 1)
+        logWidths(2)
         utilityDocking.dock(toolbox, inWindow: window, side: .right, at: 2)
+        logWidths(3)
         guard let container = window.contentView as? DockingContainerView else {
             log("SELFTEST no container")
             return
