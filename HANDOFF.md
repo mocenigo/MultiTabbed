@@ -928,6 +928,69 @@ chevron glyphs at real scale, and scroll behavior when a
 palette is shorter than its content (the last was
 behaviorally verified in S3).
 
+## Phase 2 — the live insertion gap ("make way" reordering)
+
+The user's request: dragging a palette over a docked stack should
+make the others give way at the landing slot, like native macOS tabs.
+The drop-to-reorder machinery already existed (requirement 8's
+midline insertion); the missing piece is the live preview.
+
+The design, in brief: while a palette is dragged over a column, one
+chain pin — the top pin of the palette at the landing index, or the
+bottom handle's pin for the end slot — has its constant grown by the
+dragged palette's slot height (its shaped height plus the seam
+divider), pushing that view and everything below it down. Opening,
+moving, and closing the gap is constraint-constant arithmetic only
+(no structural rebuild), written from the drag loop's event context
+exactly like the seam drags — invariants 1–4 hold; the gap may push
+the column's bottom past the floor while open (a transient preview;
+nothing demands a window-frame change). The gap closes on release,
+on a stray fresh press (the previous release lost), and when the
+drag leaves the column or switches to another window's; the drop
+then docks at the same index the preview showed.
+
+One design decision recorded for posterity: the insertion index is
+computed against the **live** midlines while a gap is open — the open
+gap sits right above the pushed-down palette, so a cursor over the
+gap stays above that palette's live midline and the index (and the
+gap) are stable. A resting-midline correction was implemented first
+and reverted: it made the slot leapfrog the very palette the cursor
+hovers.
+
+Code: `DockingContainerView.showInsertionGap(at:in:gapHeight:)`,
+`hideInsertionGap()`, `insertionPin(at:in:)` in
+`UtilityDockingLayout.swift`; the drag-loop wiring and the
+`gappedContainer` tracking in `UtilityDockingController.swift`
+(`updateHighlight` now takes the precomputed drop target; the mouse-up
+closes the gap before `dock`). Self-test PH13 added
+(`-SelfTestDocking YES`), verified live: opening the gap at index 1
+shifted the palettes at and below it down by exactly the slot height
+(51 pt) with the palette above untouched; a probe just above the
+pushed-down palette's live midline kept index 1; the end slot moved
+no palette; closing restored the resting tops exactly; the window
+frame identical before and after; zero conflict lines.
+
+S9 (the manual step for this feature): with three palettes docked,
+drag the middle one out and slowly across its own column — the stack
+parts at the slot under the cursor and the gap tracks the cursor;
+release to land it there; verify the new order, an unchanged window
+frame, and zero conflict lines. Leaving the column mid-drag closes
+the gap; dropping outside leaves the stack untouched.
+
+- **S9 — PASSED (verified live).** With the Snippets, Inspector, and
+  Toolbox docked on the right: tearing the middle Inspector out and
+  dragging over the column's top slot opened a live gap there — the
+  Snippets and Toolbox shifted down by the slot's height, verified
+  by a mid-drag screenshot with the button held — and releasing
+  landed the Inspector at the top (the order changed: Inspector,
+  Snippets, Toolbox). Dragging the Snippets out, opening the gap,
+  then moving off the column closed the gap (the stack back at its
+  resting layout, verified mid-drag); releasing over the content
+  left it floating and the stack untouched; re-docking it appended
+  at the end. Zero conflict lines and an unchanged window frame
+  throughout. The PH13 self-test relationships also verified live
+  (see above).
+
 ## Code review findings (static, previous session) and fixes applied
 
 - dock(): the height carry (`heightConstant = bounds.height`) ran after

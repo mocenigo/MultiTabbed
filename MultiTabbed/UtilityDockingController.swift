@@ -80,6 +80,11 @@ final class UtilityDockingController {
     }
 
     private var containers: [NSWindow: DockingContainerView] = [:]
+    /// The container whose column currently shows the live insertion
+    /// gap; only one gap exists at a time (the drag hovers one
+    /// column), and it closes when the drag leaves that column or the
+    /// session ends.
+    private var gappedContainer: DockingContainerView?
     private let highlightView = ZoneHighlightView()
     private var windowCloseSubscription: NotificationToken?
 
@@ -226,12 +231,19 @@ final class UtilityDockingController {
                 if !startedDocked || toreAway {
                     document.floatingPanel.orderFrontRegardless()
                 }
-                updateHighlight(mouse: mouse)
+                let target = dropTarget(mouse: mouse)
+                updateHighlight(target: target)
+                updateInsertionGap(target: target, dragged: document)
 
             case .leftMouseUp:
                 dragging = false
-                if moved, let target = dropTarget(mouse: eventMouseLocation(event)),
-                   !startedDocked || toreAway {
+                // The index is computed while the preview gap is still
+                // open — against the same live midlines the preview
+                // used — so the drop lands in the slot the cursor
+                // pointed at; the gap closes before the dock runs.
+                let target = moved ? dropTarget(mouse: eventMouseLocation(event)) : nil
+                closeInsertionGap()
+                if let target, !startedDocked || toreAway {
                     dock(document, inWindow: target.window, side: target.side, at: target.index)
                 }
                 clearHighlight()
@@ -241,6 +253,7 @@ final class UtilityDockingController {
                 // to another app). End this drag and let the fresh press
                 // go through normal dispatch.
                 dragging = false
+                closeInsertionGap()
                 clearHighlight()
                 NSApp.sendEvent(event)
 
@@ -329,8 +342,8 @@ final class UtilityDockingController {
 
     // MARK: Highlight
 
-    private func updateHighlight(mouse: NSPoint) {
-        guard let target = dropTarget(mouse: mouse),
+    private func updateHighlight(target: (window: NSWindow, side: DockSide, index: Int)?) {
+        guard let target,
               let contentView = target.window.contentView
         else {
             clearHighlight()
@@ -352,6 +365,37 @@ final class UtilityDockingController {
     private func clearHighlight() {
         highlightView.isHidden = true
         highlightView.removeFromSuperview()
+    }
+
+    // MARK: Insertion gap
+
+    /// Keeps the live insertion gap in step with the drag: the hovered
+    /// column opens a slot at the landing index — the stack below
+    /// makes way, native-tab style — and the slot closes when the
+    /// drag leaves the column or switches to another window's.
+    private func updateInsertionGap(
+        target: (window: NSWindow, side: DockSide, index: Int)?,
+        dragged: UtilityDocument
+    ) {
+        guard let target,
+              let container = containers[target.window]
+        else {
+            closeInsertionGap()
+            return
+        }
+        if container !== gappedContainer {
+            closeInsertionGap()
+        }
+        container.showInsertionGap(
+            at: target.index,
+            in: target.side,
+            gapHeight: dragged.panelView.heightConstant + PaletteDividerView.dividerHeight)
+        gappedContainer = container
+    }
+
+    private func closeInsertionGap() {
+        gappedContainer?.hideInsertionGap()
+        gappedContainer = nil
     }
 
     // MARK: Dock and tear away

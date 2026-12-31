@@ -573,6 +573,13 @@ final class DockingContainerView: NSView {
     /// above the first docked palette whose vertical midline lies below
     /// the point (a drop in a palette's upper half inserts above it),
     /// and at the end once the point is below every midline.
+    ///
+    /// The midlines are read live — including while an insertion gap
+    /// is open (see showInsertionGap). The open gap sits right above
+    /// the pushed-down palette, so a cursor over the gap stays above
+    /// that palette's live midline: the index, and with it the gap,
+    /// are stable. Resting midlines would instead leapfrog the palette
+    /// the cursor is actually hovering.
     func insertionIndex(at screenPoint: NSPoint, in side: DockSide) -> Int {
         for (index, document) in documents(for: side).enumerated() {
             if screenPoint.y > screenFrame(of: document.panelView).midY {
@@ -580,6 +587,63 @@ final class DockingContainerView: NSView {
             }
         }
         return documents(for: side).count
+    }
+
+    // MARK: Insertion gap
+
+    /// The live "make way" preview while a palette is dragged over a
+    /// column: one chain pin — a palette's top pin, or the bottom
+    /// handle's pin for the end slot — whose constant grows by the
+    /// dragged palette's slot height, pushing that view and everything
+    /// below it down. Constant arithmetic only, no structural change,
+    /// written only from a drag's event context; the gap is closed
+    /// before any dock, undock, or membership-affecting call runs.
+    /// The layout may overflow the column's bottom while open — a
+    /// transient preview, nothing demands a window-frame change.
+    private var insertionGap: (pin: NSLayoutConstraint,
+                               restingConstant: CGFloat,
+                               index: Int,
+                               side: DockSide,
+                               height: CGFloat)?
+
+    /// Opens (or moves) the insertion gap for a palette about to land
+    /// at `index` in `side`'s column. The slot is sized to the palette
+    /// plus its seam divider, so the drop lands flush. An empty column
+    /// has nothing to push — its slot is the whole column.
+    func showInsertionGap(at index: Int, in side: DockSide, gapHeight: CGFloat) {
+        if let gap = insertionGap,
+           gap.side == side, gap.index == index, abs(gap.height - gapHeight) < 0.5 {
+            return
+        }
+        hideInsertionGap()
+        guard let pin = insertionPin(at: index, in: side) else { return }
+        insertionGap = (pin, pin.constant, index, side, gapHeight)
+        pin.constant += gapHeight
+    }
+
+    /// Closes the open insertion gap, if any; the stack returns to its
+    /// resting layout exactly.
+    func hideInsertionGap() {
+        guard let gap = insertionGap else { return }
+        gap.pin.constant = gap.restingConstant
+        insertionGap = nil
+    }
+
+    /// The pin whose constant opens the slot at `index`: the top pin of
+    /// the palette that would sit below the dropped palette, or the
+    /// bottom handle's pin for the end slot.
+    private func insertionPin(at index: Int, in side: DockSide) -> NSLayoutConstraint? {
+        let docs = documents(for: side)
+        if index < docs.count {
+            let panel = docs[index].panelView
+            return chain(for: side).first {
+                ($0.firstItem as? NSView) === panel && $0.firstAttribute == .top
+            }
+        }
+        guard let handle = dividers(for: side).last else { return nil }
+        return chain(for: side).first {
+            ($0.firstItem as? NSView) === handle && $0.firstAttribute == .top
+        }
     }
 
     private func screenFrame(of view: NSView) -> NSRect {

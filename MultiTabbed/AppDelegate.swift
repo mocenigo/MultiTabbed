@@ -292,6 +292,35 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.setContentSize(NSSize(width: window.frame.width, height: contentHeight0))
         window.contentView?.layoutSubtreeIfNeeded()
         log("SELFTEST PH12 restored \(heights()) chainBottom=\(chainBottom()) colH=\(container.bounds.height)")
+
+        // The live insertion gap (the "make way" reorder preview):
+        // opening the slot at an index pushes that palette and the
+        // stack below down by exactly the slot height — the palettes
+        // above untouched; the slot is stable over its own gap (the
+        // live midlines: a point just above the pushed-down palette's
+        // live midline keeps index 1); the end slot moves no palette;
+        // closing restores the resting layout exactly.
+        let restingTops = [snippets, inspector, toolbox].map { $0.panelView.frame.minY }
+        let slot = toolbox.panelView.heightConstant + divider
+        container.showInsertionGap(at: 1, in: .right, gapHeight: slot)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let gappedTops = [snippets, inspector, toolbox].map { $0.panelView.frame.minY }
+        func liveMidY(of doc: UtilityDocument) -> CGFloat {
+            let panel = doc.panelView
+            return window.convertToScreen(panel.superview!.convert(panel.frame, to: nil)).midY
+        }
+        let liveProbe = container.insertionIndex(
+            at: NSPoint(x: window.frame.midX, y: liveMidY(of: inspector) + 5), in: .right)
+        log("SELFTEST PH13 gapAt1 tops=\(gappedTops) shift1=\(gappedTops[1] - restingTops[1]) shift2=\(gappedTops[2] - restingTops[2]) top0untouched=\(gappedTops[0] == restingTops[0]) slot=\(slot) liveIndex=\(liveProbe) expect=1")
+        container.showInsertionGap(at: 3, in: .right, gapHeight: slot)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let endTops = [snippets, inspector, toolbox].map { $0.panelView.frame.minY }
+        log("SELFTEST PH13b gapAtEnd tops=\(endTops) palettesResting=\(endTops == restingTops)")
+        container.hideInsertionGap()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let closedTops = [snippets, inspector, toolbox].map { $0.panelView.frame.minY }
+        log("SELFTEST PH13c closed tops=\(closedTops) restored=\(closedTops == restingTops)")
+
         log("SELFTEST frameBefore=\(frameAtStart) frameAfter=\(window.frame)")
         log("SELFTEST DONE")
     }
