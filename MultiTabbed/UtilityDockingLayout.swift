@@ -1868,6 +1868,13 @@ final class DockingContainerView: NSView {
         DockSide.allCases.flatMap { documents(for: $0) }
     }
 
+    /// How many palettes are docked on the side — the status bar's
+    /// summary reads it; the only per-side count that leaves the
+    /// container.
+    func dockedCount(for side: DockSide) -> Int {
+        documents(for: side).count
+    }
+
     private func documents(for side: DockSide) -> [UtilityDocument] {
         switch side {
         case .left: leftDocuments

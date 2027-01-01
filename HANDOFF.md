@@ -23,6 +23,35 @@ history; the design itself lives in `FOUR-SIDE-DOCKING-PLAN.md`
 - The four-side plan was designed and reviewed iteratively by three
   reviewer agents until all approved (round 11); the user settled the
   four open decisions (plan section 6). Plan commits through `a14d69c`.
+- **The status bar (the user-requested window-chrome feature) is
+  implemented, self-test-verified, and approved through the
+  three-reviewer loop** — per-window status bars (hidden at launch)
+  with the docking summary as their content, View ▸ Show/Hide
+  Status Bar acting on the key window, and the docking bands riding
+  the bar: the bottom dock's band sits on the bar's top edge and
+  moves with show/hide, the side columns span the shortened surface.
+  The architecture: a per-window WindowRootView (lazily installed
+  on the bar's first show; StatusBarView + a content area), with the
+  docking container (or the plain content view) living in the
+  content area — zero engine changes, the bands ride the bar through
+  the area's pins. The review loop's folds (two rounds): the
+  drop-surface MAJOR (contentScreenFrame, the drop gates, and the
+  highlight all read the content AREA once wrapped — the bar is
+  chrome by the title-bar argument; the gates additionally gained
+  their containment premise, which also closes the pre-existing
+  title-bar acceptance); the Tab-Dock-panel and lazy-contract
+  guards; and the root-aware install's forced pass (the fresh
+  container's zero frame at the first grow — the classic
+  contentView assignment sizes synchronously, the adoption does
+  not — caught by the PH22c rowAtRest assert after it shipped a
+  44 pt sliver row in masked overflow). Self-test: 55 lines
+  (the 50 prior + PH22/22d/22e/22b/22c), zero false flags, the
+  prior 50 byte-identical; run-to-run byte-identity; zero conflict
+  lines; the interactive flows verified (the menu toggle and title
+  swap, the band riding the bar byte-exact both ways, the column
+  span, the per-window independence across a second window, the
+  live drop behavior). The Rust port of this feature follows the
+  same loop (see the MultiTabbed-rs plan).
 - **Phase C (carving order) is implemented, self-test-verified,
   approved by all three reviewers, and its interactive checklist
   passed** — the `DockingCarvingOrder` policy enum
@@ -173,7 +202,10 @@ Still owed by Phase A per the plan: the full S0–S9 checklist re-run
    "Phase B UI-test results").
 4. ~~Phase C (carving order): implement, review loop, checklist~~ —
    done (approved round 1; see the Phase C section below).
-5. Phase D (the rail), then E (README/API/HANDOFF).
+5. ~~The status bar: implement, review loop, interactive checks~~ —
+   done (see the status-bar bullet above); the Rust port of the
+   feature follows.
+6. Phase D (the rail), then E (README/API/HANDOFF).
 
 ## The S0–S9 checklist (the base suite; phase mirrors extend it)
 
@@ -494,12 +526,12 @@ decisions, no action: divider-drag loops stay outside the deferral
 
 ## Repository state
 
-HEAD: `1dbb8ce` (Phase B UI-test results recorded; Phase B approved
-and closed at `6e30ee5`; the pair-rebalance fix `7789eb1`, the
-round-1 fix `9d8b134`, the rows implementation `b9ca171`; Phase A
-approved and closed at `b5195f7`, the axis refactor `c6c25a7`; the
-plan with decisions settled `a14d69c`). The next commit lands Phase C
-(carving order) with its review and verification records. Untracked:
+HEAD: `6636369` (Phase C, carving order; Phase B approved and closed
+at `6e30ee5`; the pair-rebalance fix `7789eb1`, the round-1 fix
+`9d8b134`, the rows implementation `b9ca171`; Phase A approved and
+closed at `b5195f7`, the axis refactor `c6c25a7`; the plan with
+decisions settled `a14d69c`). The next commit lands the status-bar
+feature with its review and verification records. Untracked:
 `Snippets Window.jpg` — never commit it. Do not push unless asked.
 
 ## Build and run

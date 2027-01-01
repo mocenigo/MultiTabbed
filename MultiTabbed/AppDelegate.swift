@@ -31,6 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         utilityDocking.showAllInitially()
 
         installDockMenu()
+        installStatusBarMenuItem()
 
         #if DEBUG
         if UserDefaults.standard.string(forKey: "SelfTestDocking") == "YES" {
@@ -132,6 +133,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if menuItem.action == #selector(AppDelegate.toggleCarvingOrder(_:)) {
             menuItem.state = utilityDocking.carvingOrder == .sidesFirst ? .on : .off
         }
+        if menuItem.action == #selector(AppDelegate.toggleStatusBar(_:)) {
+            if let window = NSApp.keyWindow {
+                let visible = utilityDocking.statusBarVisible(in: window)
+                menuItem.title = visible ? "Hide Status Bar" : "Show Status Bar"
+            } else {
+                menuItem.title = "Show Status Bar"
+            }
+        }
         return true
     }
 
@@ -183,6 +192,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let dockMenuItem = NSMenuItem(title: "Dock", action: nil, keyEquivalent: "")
         dockMenuItem.submenu = dockMenu
         NSApp.mainMenu?.addItem(dockMenuItem)
+    }
+
+    /// View ▸ Show/Hide Status Bar: the per-window toggle's menu
+    /// item, inserted after the sidebar item when present, before
+    /// the full-screen item otherwise. Target-less like the storyboard's
+    /// own View items: the action resolves through the responder chain
+    /// and acts on the key window.
+    private func installStatusBarMenuItem() {
+        guard let viewMenu = NSApp.mainMenu?
+            .items.first(where: { $0.title == "View" })?.submenu else {
+            NSLog("Status bar menu item not installed: no View menu found")
+            return
+        }
+        let item = NSMenuItem(
+            title: "Show Status Bar",
+            action: #selector(AppDelegate.toggleStatusBar(_:)),
+            keyEquivalent: "")
+        let titles = viewMenu.items.map({ $0.title })
+        if let sidebar = titles.firstIndex(of: "Show Sidebar") {
+            viewMenu.insertItem(item, at: sidebar + 1)
+        } else if let fullScreen = titles.firstIndex(of: "Enter Full Screen") {
+            viewMenu.insertItem(item, at: fullScreen)
+        } else {
+            viewMenu.addItem(item)
+        }
+    }
+
+    /// View ▸ Show/Hide Status Bar: toggles the key window's status
+    /// bar. Per window by design: the action and its validation read
+    /// the key window; every window starts unwrapped (the bar hidden).
+    @IBAction func toggleStatusBar(_ sender: Any?) {
+        guard let window = NSApp.keyWindow else { return }
+        let visible = utilityDocking.statusBarVisible(in: window)
+        utilityDocking.setStatusBarVisible(!visible, in: window)
     }
 
     #if DEBUG
@@ -715,6 +758,87 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         utilityDocking.tearAway(inspector)
         snippets.panelView.widthConstant = ph20SnippetsWidthBefore
         snippets.currentWidth = ph20SnippetsWidthBefore
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        // PH22: the status bar (the window-chrome feature). Hidden
+        // at launch — a window stays unwrapped until the bar's first
+        // show, and the self-test window starts that way. Dock a
+        // palette bottom, show the bar (the same wrap path the View
+        // menu drives): the container — docked palettes and all —
+        // moves into the root's content area, and the band rides the
+        // bar: the bottom row's bottom edge = the bar's top, the
+        // container's height = the content height less the bar. The
+        // summary names the docked side. Hiding restores the band to
+        // the window's bottom edge, and the root-aware dispose and
+        // install keep the geometry through a teardown and re-dock.
+        let ph22UnwrappedAtStart = window.contentView is WindowRootView == false
+        utilityDocking.dock(snippets, inWindow: window, side: .bottom, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph22Container = window.contentView as? DockingContainerView else {
+            log("SELFTEST PH22 no container")
+            return
+        }
+        let ph22RowUnbarred = ph22Container.debugSideFrame(for: .bottom)
+        utilityDocking.setStatusBarVisible(true, in: window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph22Root = window.contentView as? WindowRootView else {
+            log("SELFTEST PH22 no root")
+            return
+        }
+        let ph22Bar = ph22Root.statusBar.frame
+        let ph22Content = ph22Root.contentArea.frame
+        let ph22Row = ph22Container.debugSideFrame(for: .bottom)
+        let ph22ContentHeight = window.contentView?.bounds.height ?? 0
+        log("SELFTEST PH22 barShown unwrappedAtStart=\(ph22UnwrappedAtStart) bar=\(ph22Bar) contentMinY=\(ph22Content.minY) contentH=\(ph22Content.height) rowMinY=\(ph22Row.minY) bandRidesBar=\(ph22Content.minY == ph22Bar.height && ph22Content.height == ph22ContentHeight - ph22Bar.height && ph22Row.minY == 0) summaryOk=\(ph22Root.statusBar.summary == "Bottom 1")")
+        // The drop surface follows the bar (review round 1's MAJOR):
+        // the bar itself is chrome — a probe on it resolves nothing —
+        // and a probe on the band's top strip, which a root-frame
+        // region would read as outside the bottom's territory,
+        // resolves the bottom side.
+        func ph22ScreenPoint(_ point: NSPoint, in view: NSView) -> NSPoint {
+            window.convertToScreen(
+                NSRect(origin: view.convert(point, to: nil), size: .zero)).origin
+        }
+        let ph22BarProbe = utilityDocking.probeDropTarget(
+            mouse: ph22ScreenPoint(
+                NSPoint(x: ph22Root.bounds.midX, y: StatusBarView.barHeight / 2), in: ph22Root))
+        let ph22BandTopProbe = utilityDocking.probeDropTarget(
+            mouse: ph22ScreenPoint(
+                NSPoint(x: ph22Container.bounds.midX, y: ph22Row.maxY - 12), in: ph22Container))
+        log("SELFTEST PH22d dropSurface barIsChrome=\(ph22BarProbe == nil) bandTopResolvesBottom=\(ph22BandTopProbe?.side == .bottom)")
+        // The column promise read from the band itself: a right dock
+        // with the bar shown spans the container's full height — the
+        // shortened surface, ending at the bar's top ("the left and
+        // right docks are similarly longer/shorter").
+        utilityDocking.dock(inspector, inWindow: window, side: .right, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph22Column = ph22Container.debugSideFrame(for: .right)
+        log("SELFTEST PH22e columnRidesBar columnH=\(ph22Column.height) containerH=\(ph22Container.bounds.height) spans=\(ph22Column.height == ph22Container.bounds.height && ph22Column.maxY == ph22Container.bounds.height)")
+        utilityDocking.tearAway(inspector)
+        window.contentView?.layoutSubtreeIfNeeded()
+        // Hiding: the content area reaches the window's bottom edge
+        // again, the row's frame back to its unbarred position.
+        utilityDocking.setStatusBarVisible(false, in: window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph22ContentAfter = ph22Root.contentArea.frame
+        let ph22RowAfter = ph22Container.debugSideFrame(for: .bottom)
+        log("SELFTEST PH22b barHidden contentMinY=\(ph22ContentAfter.minY) contentH=\(ph22ContentAfter.height) rowMinY=\(ph22RowAfter.minY) restored=\(ph22ContentAfter.minY == 0 && ph22ContentAfter.height == ph22ContentHeight && ph22RowAfter == ph22RowUnbarred)")
+        // The root-aware dispose and install: tear out (the plain
+        // content view returns into the content area), dock again
+        // (a fresh container installs into the content area), the
+        // row lands as before.
+        utilityDocking.tearAway(snippets)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph22PlainRestored = ph22Root.content is DockingContainerView == false
+        utilityDocking.dock(snippets, inWindow: window, side: .bottom, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph22Reinstalled = ph22Root.content as? DockingContainerView else {
+            log("SELFTEST PH22c no reinstalled container")
+            return
+        }
+        let ph22RowReinstalled = ph22Reinstalled.debugSideFrame(for: .bottom)
+        log("SELFTEST PH22c reinstalled plainRestored=\(ph22PlainRestored) containerInRoot=\(ph22Root.content === ph22Reinstalled) rowMinY=\(ph22RowReinstalled.minY) rowAtRest=\(ph22RowReinstalled == ph22RowUnbarred) rowNow=\(ph22RowReinstalled) rowThen=\(ph22RowUnbarred) summaryOk=\(ph22Root.statusBar.summary == "Bottom 1")")
+        utilityDocking.tearAway(snippets)
         window.contentView?.layoutSubtreeIfNeeded()
 
         log("SELFTEST frameBefore=\(frameAtStart) frameAfter=\(window.frame)")

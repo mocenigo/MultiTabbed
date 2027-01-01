@@ -18,6 +18,7 @@
 		7A0000000000000000000010 /* UtilityDockingDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000011 /* UtilityDockingDocument.swift */; };
 		7A0000000000000000000012 /* UtilityPaletteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000013 /* UtilityPaletteView.swift */; };
 		7A0000000000000000000014 /* UtilityDockingLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000015 /* UtilityDockingLayout.swift */; };
+		7A0000000000000000000030 /* WindowRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000031 /* WindowRootView.swift */; };
 		7A0000000000000000000016 /* UtilityDockingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000000017 /* UtilityDockingController.swift */; };
 		50F8576122E3047000BC0BAB /* WindowController.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 50F8576022E3047000BC0BAB /* WindowController.storyboard */; };
 /* End PBXBuildFile section */
@@ -37,6 +38,7 @@
 		7A0000000000000000000011 /* UtilityDockingDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDockingDocument.swift; sourceTree = "<group>"; };
 		7A0000000000000000000013 /* UtilityPaletteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityPaletteView.swift; sourceTree = "<group>"; };
 		7A0000000000000000000015 /* UtilityDockingLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDockingLayout.swift; sourceTree = "<group>"; };
+		7A0000000000000000000031 /* WindowRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowRootView.swift; sourceTree = "<group>"; };
 		7A0000000000000000000017 /* UtilityDockingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityDockingController.swift; sourceTree = "<group>"; };
 		50F8576022E3047000BC0BAB /* WindowController.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = WindowController.storyboard; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -82,6 +84,7 @@
 				7A0000000000000000000013 /* UtilityPaletteView.swift */,
 				7A0000000000000000000015 /* UtilityDockingLayout.swift */,
 				7A0000000000000000000017 /* UtilityDockingController.swift */,
+				7A0000000000000000000031 /* WindowRootView.swift */,
 				50438AF622DF1BB0002C9F44 /* Assets.xcassets */,
 				50438AF822DF1BB0002C9F44 /* Main.storyboard */,
 				50438AFB22DF1BB0002C9F44 /* Info.plist */,
@@ -167,6 +170,7 @@
 				7A0000000000000000000010 /* UtilityDockingDocument.swift in Sources */,
 				7A0000000000000000000012 /* UtilityPaletteView.swift in Sources */,
 				7A0000000000000000000014 /* UtilityDockingLayout.swift in Sources */,
+				7A0000000000000000000030 /* WindowRootView.swift in Sources */,
 				7A0000000000000000000016 /* UtilityDockingController.swift in Sources */,
 				50438B0322DF1BBC002C9F44 /* WindowController.swift in Sources */,
 				50438AF322DF1BAF002C9F44 /* AppDelegate.swift in Sources */,

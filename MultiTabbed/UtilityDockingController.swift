@@ -19,13 +19,21 @@
 import AppKit
 
 extension NSWindow {
-    /// The content view's frame in screen coordinates — the space the
-    /// vertical stripes test against (the title bar is never a landing
-    /// zone) and the highlight's own bounds.
+    /// The docking surface's frame in screen coordinates — the space
+    /// the vertical stripes test against (the title bar is never a
+    /// landing zone) and the highlight's own bounds. A wrapped
+    /// window's surface is the root's content area — everything
+    /// above the status bar; the bar itself is chrome exactly like
+    /// the title bar, never a landing zone, or the bottom side's
+    /// measures would run 24 pt into it.
     var contentScreenFrame: NSRect {
         guard let contentView,
               contentView.bounds.width > 0, contentView.bounds.height > 0
         else { return .zero }
+        if let root = contentView as? WindowRootView {
+            let area = root.contentArea
+            return convertToScreen(area.convert(area.bounds, to: nil))
+        }
         return convertToScreen(contentView.convert(contentView.bounds, to: nil))
     }
 }
@@ -336,6 +344,75 @@ final class UtilityDockingController {
         applyCarvingOrderNow()
     }
 
+    // MARK: Status bar
+
+    /// Shows or hides the window's status bar — the View menu's
+    /// per-window toggle. The first show wraps the window's content
+    /// in the root view (the bar plus the content area); the wrap
+    /// moves the current content — docked container or plain —
+    /// unchanged, so the docking bands ride the bar from the first
+    /// toggle on. The root stays once installed; hiding only
+    /// collapses the bar. A hide on a never-wrapped window is a
+    /// no-op — the lazy contract keeps the classic structure until
+    /// the bar's first show — and the toggle only acts on document
+    /// windows: the Tab Dock panel can become key (titled,
+    /// non-activating), and it must never gain a bar.
+    func setStatusBarVisible(_ visible: Bool, in window: NSWindow) {
+        guard isDocumentWindow(window) else { return }
+        let root: WindowRootView
+        if let existing = window.contentView as? WindowRootView {
+            root = existing
+        } else if visible, let content = window.contentView {
+            root = WindowRootView.wrapping(content)
+            window.contentView = root
+            root.statusBar.setSummary(dockingSummary(in: window))
+        } else {
+            return
+        }
+        root.setStatusBarVisible(visible)
+    }
+
+    /// Whether the window's status bar is showing — false when the
+    /// window was never wrapped (the launch default) or is not a
+    /// document window at all.
+    func statusBarVisible(in window: NSWindow) -> Bool {
+        guard isDocumentWindow(window),
+              let root = window.contentView as? WindowRootView
+        else { return false }
+        return root.statusBarVisible
+    }
+
+    /// Whether the window is one of the app's document windows —
+    /// the only windows the status bar may wrap. The Tab Dock panel
+    /// can become the key window (titled, non-activating) and is the
+    /// one non-document surface the View-menu action could reach.
+    private func isDocumentWindow(_ window: NSWindow) -> Bool {
+        documentWindows().contains { $0 === window }
+    }
+
+    /// The window's docking summary — the status bar's text. The
+    /// sides holding docked palettes with their counts, joined;
+    /// "No docked palettes" when the window hosts nothing.
+    func dockingSummary(in window: NSWindow) -> String {
+        guard let container = containers[window] else {
+            return "No docked palettes"
+        }
+        let parts = DockSide.allCases
+            .map { (side: $0, count: container.dockedCount(for: $0)) }
+            .filter { $0.count > 0 }
+            .map { "\($0.side.name) \($0.count)" }
+        return parts.isEmpty ? "No docked palettes" : parts.joined(separator: " · ")
+    }
+
+    /// Pushes the summary to the window's bar on every membership
+    /// change — a wrapped window's label stays current whether the
+    /// bar is visible or not; an unwrapped window has no label to
+    /// write.
+    private func updateStatusBarSummary(in window: NSWindow) {
+        guard let root = window.contentView as? WindowRootView else { return }
+        root.statusBar.setSummary(dockingSummary(in: window))
+    }
+
     /// The landing zone under the cursor, resolved by the corner
     /// procedure (deterministic and complete):
     ///
@@ -369,6 +446,14 @@ final class UtilityDockingController {
             else { continue }
             let contentFrame = window.contentScreenFrame
             guard contentFrame.width > 0, contentFrame.height > 0 else { return nil }
+            // The docking surface is the content frame itself — the
+            // premise every stripe gate below measures from. A point
+            // inside the window but outside the surface is chrome
+            // (the title bar above it; the status bar below it once
+            // the window is wrapped) and resolves nothing: the
+            // bottom gate alone would catch it, handing the bar's
+            // strip to the bottom side.
+            guard contentFrame.contains(mouse) else { return nil }
 
             // A cursor inside a disabled side's docked band is over
             // occupied space: no candidate wins there, whatever else
@@ -529,11 +614,16 @@ final class UtilityDockingController {
             return
         }
 
-        if highlightView.superview !== contentView {
+        // The badge's host is the docking surface — the root's
+        // content area above the status bar on a wrapped window, the
+        // plain content view otherwise — so the stripe it draws
+        // lands edge to edge with the actual band.
+        let surface = (contentView as? WindowRootView)?.contentArea ?? contentView
+        if highlightView.superview !== surface {
             highlightView.removeFromSuperview()
-            highlightView.frame = contentView.bounds
+            highlightView.frame = surface.bounds
             highlightView.autoresizingMask = [.width, .height]
-            contentView.addSubview(highlightView, positioned: .above, relativeTo: nil)
+            surface.addSubview(highlightView, positioned: .above, relativeTo: nil)
         }
         highlightView.landingWidth = effectiveLandingWidth(for: target.side, of: target.window)
         highlightView.side = target.side
@@ -629,6 +719,7 @@ final class UtilityDockingController {
         document.floatingPanel.contentView = NSView(frame: .zero)
 
         container.insert(document, in: side, at: index ?? Int.max)
+        updateStatusBarSummary(in: window)
     }
 
     /// Tears a docked utility out of its host window and shows it
@@ -668,14 +759,42 @@ final class UtilityDockingController {
             container.deactivateConstraints()
             host.contentView = container.mainContentView
             containers.removeValue(forKey: host)
+        } else if container.isEmpty, let root = host.contentView as? WindowRootView {
+            // The window was wrapped while palettes were docked: the
+            // same dispose, aimed at the root's content area.
+            container.deactivateConstraints()
+            root.adoptContent(container.mainContentView)
+            containers.removeValue(forKey: host)
         }
         document.markFloating()
+        updateStatusBarSummary(in: host)
     }
 
     private func installContainerIfNeeded(in window: NSWindow) -> DockingContainerView {
         if let existing = containers[window] { return existing }
         guard let contentView = window.contentView else {
             preconditionFailure("Expected a document window with content")
+        }
+
+        // A wrapped window hosts the container inside the root's
+        // content area; the classic window swaps its content view
+        // directly. The container's bounds — and with them the
+        // bands' edges — are the same either way: the content area
+        // is everything the status bar leaves.
+        if let root = contentView as? WindowRootView {
+            let container = DockingContainerView(
+                mainContentView: root.content, carvingOrder: carvingOrder)
+            root.adoptContent(container)
+            // The adoption's pins must solve before the caller's
+            // first budget read: the classic path hands the container
+            // the window's content rect synchronously, the adoption
+            // does not — a fresh container here still carries a zero
+            // frame, and the first dock's thickness write would
+            // budget against zero (the plan's forced-pass discipline
+            // for any budget that follows structural change).
+            root.layoutSubtreeIfNeeded()
+            containers[window] = container
+            return container
         }
 
         let container = DockingContainerView(
