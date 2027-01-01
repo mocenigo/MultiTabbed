@@ -27,8 +27,11 @@ history; the design itself lives in `FOUR-SIDE-DOCKING-PLAN.md`
   self-test-verified, and approved by all three reviewers** (commit
   `c6c25a7`; the review loop ran three rounds — round 1 found the
   insert-path budget defect, round 2 two one-line handoff slips,
-  round 3 approved with no findings on the same tree). Its
-  automated-UI-test stage (the S0–S9 checklist below) is next.
+  round 3 approved with no findings on the same tree; closure commit
+  `b5195f7`). **Its automated-UI-test stage — the S0–S9 checklist
+  below — ran to completion with every step passing and zero
+  autolayout conflict lines across the whole run** (the run record is
+  the section "S0–S9 run results" below). Phase B (rows) is next.
 
 ## The process contract (user-mandated)
 
@@ -114,15 +117,13 @@ Still owed by Phase A per the plan: the full S0–S9 checklist re-run
 
 ## Next steps
 
-1. Send the Phase A commit to the three reviewers; iterate until all
-   approve. Review criteria: no behavior change (the arithmetic must
-   be provably identical), the D1 budget rule (event contexts read
-   the side view's own extent; layout passes read constants only),
-   the two-sweep order, the switch conversions, the trapping
-   horizontal arms, and the acceptance evidence above.
-2. Phase B (rows) per plan section 5 — only after approval.
-3. Phases C (carving order), D (the rail), E (README/API/HANDOFF).
-4. Then the automated UI test stage.
+1. ~~Send the Phase A commit to the three reviewers~~ — done
+   (approved round 3, closure `b5195f7`).
+2. ~~The automated UI test stage (the S0–S9 checklist below)~~ —
+   done (all steps passed; see "S0–S9 run results").
+3. Phase B (rows) per plan section 5 — implement, run the
+   three-reviewer loop until all approve, then its own UI-test pass.
+4. Phases C (carving order), D (the rail), E (README/API/HANDOFF).
 
 ## The S0–S9 checklist (the base suite; phase mirrors extend it)
 
@@ -261,12 +262,74 @@ the app is inactive, the chevron glyphs at real scale, scroll behavior
 when a palette is shorter than its content, and state restoration
 across relaunches.
 
+## S0–S9 run results (Phase A's UI-test stage; all passed)
+
+Agent-driven synthetic input (cliclick gestures, AX reads as ground
+truth, screencapture/connector screenshots); every step verified
+against the live app with the frame read before/after and
+`log show` greps for "Unable to simultaneously" — **zero conflict
+lines across the entire run**. Per-step highlights:
+
+- **S0–S3** (driver probes, dock below midline, collapse/expand › ⌄,
+  seam drags with collapsed riders, inert dividers, floor refit with
+  exact handback, reorder above/below the midline, old-zone refusal,
+  seam floor clamps, divider minimum, scroller): all passed. S3's
+  per-step numbers predate a context compaction; the pass verdicts
+  were recorded before it.
+- **S4** (collapsed tear-out/redock): chevron collapse hides the body
+  from AX; a collapsed docked palette torn out returns to floating
+  at its natural expanded size (111×171) with no chevron and its
+  click counter preserved; body buttons click; redock restores the
+  ⌄ chevron and docks expanded; the window frame never moved.
+- **S5** (floating resize): every edge exact — bottom +103 → 240,
+  min-clamp at exactly 64 pt, side edges pin the opposite edge, and
+  width clamps at each palette's content minimum (117/121).
+- **S6** (drop discipline): mid-window (the band between the two
+  stripes) never docks; just-past-stripe drops at 240/250 pt from
+  the edge refuse while 5 pt inside docks; plain clicks never dock;
+  with two overlapping windows the front window's stripe wins in
+  both directions (verified with the tab-park/restore setup).
+- **S7** (programmable regions, relaunch per case): left disabled
+  refuses and shows no mid-drag highlight while the right still
+  docks; width 120 brackets (150/130 refuse, 100 docks) with the left
+  keeping 220; width 5000 caps at budget/2 = 308 (318/374 refuse,
+  280/298 dock), matching `effectiveLandingWidths` (budget = width −
+  40); the Debug toggle keeps a docked-left palette working while
+  refusing new left drops, and drops return on toggle-back; no-args
+  gives both sides 220.
+- **S8** (lifecycle): wider/narrower resizes move the frame only by
+  the user's drag, columns re-anchor, a 244 pt squeeze keeps both
+  columns alive with handles in the viewport; closing the window
+  tears docked palettes away and hides them, and the Dock menu
+  brings them back; relaunch restores the open window's frame
+  bit-exact (verified with a resized frame) and all palettes come
+  back floating — docking never persists.
+- **S9** (live insertion gap): with three docked, dragging the middle
+  one out compacts the stack; hovering back inside the column parts
+  the stack at the slot under the cursor and the gap tracks it
+  (captured mid-drag); release lands it in the slot (order
+  Inspector→Snippets→Toolbox verified by AX); leaving the column
+  closes the gap mid-drag; dropping outside leaves the stack
+  untouched.
+
+Non-app findings (input artifacts, kept for the record): the
+computer-use connector's drag path is broken (cliclick used instead);
+a pre-run mishap dropped a palette over the tab bar (undone by
+relaunch); mid-run the virtual display hosting the app disconnected
+and macOS stranded the floating palettes offscreen (recovered via
+AX position sets — the app could clamp palette frames on
+screen-change as a nice-to-have); the window's physical close-button
+click did not register once (AXPress worked); one marginal 20 pt
+boundary drag mis-docked where long drags dock (boundary probes
+need ≥40 pt approaches); after toggling the Tab Dock off, AX kept
+two stale duplicate window entries.
+
 ## Repository state
 
-HEAD before the Phase A commit: `a14d69c` (the plan, decisions
-settled). The Phase A commit adds the axis refactor described above.
-Untracked: `Snippets Window.jpg` — never commit it. Do not push unless
-asked.
+HEAD: `b5195f7` (Phase A approved and closed; `c6c25a7` is the axis
+refactor; `a14d69c` the plan with decisions settled). The next commit
+adds this run's S0–S9 results. Untracked: `Snippets Window.jpg` —
+never commit it. Do not push unless asked.
 
 ## Build and run
 
@@ -304,3 +367,12 @@ Self-test: `open build/DerivedData/Build/Products/Debug/MultiTabbed.app
   (`~/.vibex/config.toml`), picked up only after a vibe session
   restart; the user-activity guard needs an idle window during each
   step (the user agreed to pause while steps run).
+- Window edge resizes via synthetic events only engage when the
+  first mouse-move after the press is tiny (~2 pt); single-jump
+  drags never start AppKit's resize session. The window's
+  traffic-light close sometimes ignores a synthetic click at its
+  center — AXPress (`click button N of window …`, N by every-button
+  order) is the reliable path.
+- Boundary probes (stripe edges) need drag approaches of at least
+  ~40 pt; a marginal 20 pt drag once refused a drop that long drags
+  accept at the same point.
