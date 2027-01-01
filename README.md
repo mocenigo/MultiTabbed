@@ -4,7 +4,7 @@
 ![License](https://img.shields.io/github/license/mocenigo/MultiTabbed.svg?style=flat)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg?style=flat)
 
-[![Demo: utility palettes docked around the document viewport — click to play (59 s, no audio)](example.png)](example.mp4)
+[![Demo: utility palettes docked around the document viewport — click to play (59 s, no audio)](example.png)](https://cdn.jsdelivr.net/gh/mocenigo/MultiTabbed@master/example.mp4)
 
 A macOS demo app that shows three things you can build on top of `NSWindow`, none of them needing `NSDocument`:
 
