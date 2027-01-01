@@ -4,6 +4,8 @@
 ![License](https://img.shields.io/github/license/mocenigo/MultiTabbed.svg?style=flat)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg?style=flat)
 
+<video src="example.mp4" controls muted width="844"></video>
+
 A macOS demo app that shows three things you can build on top of `NSWindow`, none of them needing `NSDocument`:
 
 - **Programmatic window tabs** — creating tabbed windows in code, with one `NSWindowController` per tab.
