@@ -547,6 +547,62 @@ Deferred follow-ups (advisory, from the reviewers): a
 under both policies; the pre-existing `topBottomFirst` launch-arg
 fragility of the suite (identical on pristine HEAD).
 
+## Phase D3b — the single-line style (landed; approved and verified)
+
+Implementation: the five-commit arc (Swift `a9f89c3` + the
+hermeticity follow-up `57d925a`; the Rust port `eef478c`, HEAD
+`c432ffd`). An application-global `DockingDividerStyle` —
+`doubleLine` (the D3a design, byte-identical default) or
+`singleLine` — rides the controller (`setDividerStyle` with install
+inheritance, launch key `DockingDividerStyle`, View menu item Use
+Single-Line Dividers). The switch preserves the members'
+THICKNESSES: each occupied band shifts by +/−(w + 2s) through the
+thickness clamp, then the structural pins, chains, and refits
+rebuild; the LENGTH budgets absorb the paddings and (n−1) seam gaps.
+Single-line arithmetic (s = `dividerSpacing` default 8, w =
+`dividerLineWidth` default 1 — launch keys, API, and the View
+preset submenus 4/8/12/16 and 1/2/3): the line occupies w rows on
+the band's inner edge; member thickness T − w − 2s (inset s from
+the window border and from the line); members separated by s (the
+seam fills the gap and draws nothing — the gap is the grab); the
+divider strip spans the s-gap + the line + the unchanged 8pt
+content-side grab. Pills never draw in single mode — the resize
+regions are the member gap, the palette's own edge line, and the
+gap-and-over strip. JUNCTION RULE (pixel-corrected mid-round): the
+inset band's line stops ADJACENT to the perpendicular band's
+full-length line, which owns the crossing square alone — the
+original corner extension stacked the two separator fills and
+rendered a darker blend at every junction. Live spacing and width
+changes RIDE (no thickness shift; members change by 2Δs and Δw).
+The double-line separation (the bore width) joined the View
+submenus (1/2/4/8). The spacing/width setters and didSets carry
+same-value guards; the Rust pub container setters additionally
+harden with `!is_finite` clamps.
+
+Review: one round per repo plus the mid-round pixel correction;
+three APPROVE verdicts each. The Rust round's empirical flips:
+the container is flipped (all four sides put the w rows on the
+inner edge only — a probe verified); the 22px-vs-24px gap
+question resolved to the Rust palette's border stroke straddling
+its frame edge (the pre-existing deviation-c rendering, inside-out
+vs the Swift's layer border) — on record, unchanged, since
+insetting it would shift the verified double-mode fusion.
+
+Verification: both suites 60 arms (the 55 baseline payload-identical
+plus PH23–PH27: single basics, the member gap, the junction
+adjacency, the line-width arithmetic, the ride semantics), 0 false,
+byte-identical payloads under any combination of the three D3b
+launch keys (the suites pin all three knobs at their start). GUI:
+launch args verified at s=8/12, w=1/3; the live menu presets
+verified on screen (16pt/1pt); the junction adjacency and the
+absence of pills pixel-verified in both apps; the toggle round-trip
+restores the D3a design with the shifts measuring exactly ±(w + 2s).
+
+Deferred follow-ups (advisory): a seam-extent assert (the gap pin's
+sign is only implied by PH24); the top-anchor chrome-separator
+coincident pixel (pre-existing in both styles, color-on-color like
+the intended fusion).
+
 Review: one round, three APPROVE verdicts on the same tree
 (plan-review-mistral, plan-review-glm, plan-review-deepseek; each
 re-ran the build and the self-test independently). Folded in before
