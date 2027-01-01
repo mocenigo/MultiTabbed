@@ -23,6 +23,35 @@ history; the design itself lives in `FOUR-SIDE-DOCKING-PLAN.md`
 - The four-side plan was designed and reviewed iteratively by three
   reviewer agents until all approved (round 11); the user settled the
   four open decisions (plan section 6). Plan commits through `a14d69c`.
+- **Phase C (carving order) is implemented, self-test-verified,
+  approved by all three reviewers, and its interactive checklist
+  passed** — the `DockingCarvingOrder` policy enum
+  (`.sidesFirst` default, `.topBottomFirst` the exact transpose), the
+  container's policy-dispatched `rebuildStructuralPins()` with the
+  end-variant store keyed by the carved side, the D8 restructure
+  (deactivate-first across both pin sets, all-sides re-clamp, one
+  forced pass, all-occupied-chains refit), the drag-session deferral
+  (set → defer → land at session end), the `-DockingCarvingOrder`
+  launch key, the Dock ▸ "Toggle Carving Order (Debug)" driver with
+  `validateMenuItem` state, and the PH20 self-test arm with its
+  session-flag seam. The review loop approved in one round (all three
+  reviewers APPROVE FOR TESTING on the same tree; six MINOR findings,
+  none blocking — the two actionable ones folded in before the
+  closure commit: the init default dropped so inheritance is
+  compiler-enforced, and PH20's gap given its own opening witness so
+  the close cannot pass vacuously; the rest recorded as decisions in
+  the plan). Verification: the 46-line base byte-identical to
+  pre-change HEAD (the stale phase-a scratchpad line for PH13d was
+  HEAD-incorrect; canonical A=135), run-to-run byte-identity (PH17's
+  Dictionary print order is the only noise, a pre-existing Phase B
+  scaffold), zero conflict lines, and the interactive checklist below
+  (launch under both policies, mid-run toggle both directions with
+  byte-exact expected geometry, reborn container after dispose,
+  real-drag deferral with the lldb toggle landing at drag end).
+  Working tree at closure: `MultiTabbed/UtilityDockingLayout.swift`,
+  `UtilityDockingController.swift`, `AppDelegate.swift`,
+  `FOUR-SIDE-DOCKING-PLAN.md` (status header, PH20/PH21 renumber, D8
+  scope note, Phase D's transposed disabled-band probe), this file.
 - **Phase B (rows) is implemented, self-test-verified, approved by all
   three reviewers, and its UI-test stage passed** (implementation
   `b9ca171`; the review loop ran three rounds — round 1 found the
@@ -142,7 +171,9 @@ Still owed by Phase A per the plan: the full S0–S9 checklist re-run
 3. ~~Phase B (rows): implement, review loop, UI-test pass~~ — done
    (approved round 3 at `7789eb1`; the UI-test mirrors passed — see
    "Phase B UI-test results").
-4. Phases C (carving order), D (the rail), E (README/API/HANDOFF).
+4. ~~Phase C (carving order): implement, review loop, checklist~~ —
+   done (approved round 1; see the Phase C section below).
+5. Phase D (the rail), then E (README/API/HANDOFF).
 
 ## The S0–S9 checklist (the base suite; phase mirrors extend it)
 
@@ -391,12 +422,85 @@ speaks AppKit); the tear-out leaves the palette centered on the
 release point; the row divider's 8 pt strip sits on the content side
 of the row's inner edge.
 
+## Phase C — carving order (landed; approved and verified)
+
+Implementation: the three-file diff against `1dbb8ce` (layout,
+controller, app delegate — the enum, `rebuildStructuralPins()`, the
+end-variant store as `endVariants: [DockSide: [EndVariantPair]]`,
+`setCarvingOrder` restructure, the carved helpers with the deliberate
+120-vs-44 rebalance-floor asymmetry, policy-dispatched
+`setSideThickness`/`grow`/`constantDerivedSideLength`, the
+controller's deferral with `applyCarvingOrderNow()` closing gaps on
+every container, install-time policy inheritance, the launch key, the
+menu driver, the PH20 arm with the DEBUG seam).
+
+Review: one round, three APPROVE verdicts on the same tree
+(plan-review-mistral, plan-review-glm, plan-review-deepseek; each
+re-ran the build and the self-test independently). Folded in before
+closure: the init default dropped (inheritance now compiler-enforced
+— the only construction site is the controller's install), PH20's
+gap-opening witness + `gapHeld` through the deferral. Recorded as
+decisions, no action: divider-drag loops stay outside the deferral
+(D8 scope note in the plan), PH17's Dictionary print order
+(pre-existing Phase B scaffold), PH20's assertion interdependence
+(each still pins a distinct invariant), the session flag as a bool
+(no reachable re-entrancy today), the deliberate double gap-close.
+
+### Phase C verification results (all passed)
+
+- **Self-test**: 50 lines, zero false flags; PH20 `untouched=true
+  gapOpened=true gapHeld=true`, PH20b all true (rowH=200, colW=121
+  kept through the bidirectional re-clamp), EQ PH20 both sides
+  match=true (left derived 234 = 442−200−8; top 656), PH20c byte-exact
+  return trip.
+- **Base regression**: the 46 pre-PH20 lines byte-identical to
+  pre-change HEAD (built and run from `1dbb8ce` itself for the
+  comparison); PH13d's canonical `A=135 B=129 C=171` — the phase-a
+  scratchpad baseline line (A=137) was stale, not a regression.
+- **Byte-identity**: consecutive runs identical except PH17's
+  Dictionary iteration order (per-process hash seeding, same values).
+- **Constraint conflicts**: zero across every run.
+- **Interactive checklist** (DerivedData build, `-DockingCarvingOrder
+  topBottom` at launch; band frames read through lldb
+  `className`-matched container dumps — the app module name does not
+  import in lldb, so no type casts):
+  - Born under `.topBottomFirst` (launch arg, first dock installs the
+    container): top row full width (656), its divider full width
+    below it, right column inset between the rows (height
+    442−137−8=297), the column divider matching, strips meeting
+    without overlap; the transpose is byte-exact.
+  - Menu toggle to `.sidesFirst` with row + column docked: row and
+    its divider inset to 527 (=656−121−8), column and its strip
+    full height (442) — byte-exact expected values; the open menu
+    shows the checkmark; toggling back restores byte-exact.
+  - Reborn container: both palettes torn out (container disposes),
+    re-docked under `.topBottomFirst` — byte-identical geometry.
+  - Real-drag deferral: a held palette drag (cliclick dd/dm, no du),
+    the policy set from lldb mid-drag — geometry untouched (deferred)
+    and the gap-free palette unmoved; on release the restructure
+    lands byte-exact at the drag's end via `endDragSession`.
+  - Window inheritance: the app-level controller hands every install
+    its current policy (the only construction site passes it);
+    launch-born and mid-run reborn installs both verified.
+- Instruments worth keeping: the lldb frame dump
+  (`NSApp.windows … contentView className contains
+  "DockingContainerView" → subviews' frames`; container coords
+  unflipped, y=0 at the bottom), the AX menu-mark caveat
+  (`AXMenuItemMarkChar` reads missing — screenshot the open menu
+  instead), and the palette-header grab point (never at the
+  header's left edge: the 20×20 close button sits at the panel
+  origin's +7/+5; grabbing it hides the palette — verified as the
+  designed `hide()` behavior, not a defect).
+
 ## Repository state
 
-HEAD: `b5195f7` (Phase A approved and closed; `c6c25a7` is the axis
-refactor; `a14d69c` the plan with decisions settled). The next commit
-adds this run's S0–S9 results. Untracked: `Snippets Window.jpg` —
-never commit it. Do not push unless asked.
+HEAD: `1dbb8ce` (Phase B UI-test results recorded; Phase B approved
+and closed at `6e30ee5`; the pair-rebalance fix `7789eb1`, the
+round-1 fix `9d8b134`, the rows implementation `b9ca171`; Phase A
+approved and closed at `b5195f7`, the axis refactor `c6c25a7`; the
+plan with decisions settled `a14d69c`). The next commit lands Phase C
+(carving order) with its review and verification records. Untracked:
+`Snippets Window.jpg` — never commit it. Do not push unless asked.
 
 ## Build and run
 

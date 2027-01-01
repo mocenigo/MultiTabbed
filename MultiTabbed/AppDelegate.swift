@@ -88,6 +88,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             utilityDocking.setRegion(region, for: side)
         }
+        // The carving order through the same argument-domain route:
+        // `sides` (the default) or `topBottom`.
+        if let raw = defaults.string(forKey: "DockingCarvingOrder") {
+            switch raw.trimmingCharacters(in: .whitespaces).lowercased() {
+            case "topbottom", "topbottomfirst":
+                utilityDocking.setCarvingOrder(.topBottomFirst)
+            case "sides", "sidesfirst":
+                utilityDocking.setCarvingOrder(.sidesFirst)
+            default:
+                break
+            }
+        }
     }
 
     /// Dock ▸ Toggle Left Docking (Debug): flips the left region's
@@ -99,11 +111,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         utilityDocking.setRegion(region, for: .left)
     }
 
-    /// Shows the Debug toggle's state in the Dock menu, so a tester
+    /// Dock ▸ Toggle Carving Order (Debug): flips the carving policy
+    /// at runtime — the mid-run restructure path's driver. Deferred
+    /// while a drag session is live; the session's end applies it. No
+    /// key equivalent by design: menu key equivalents are performed
+    /// from `sendEvent` on dequeued events, so a key press during a
+    /// drag lands after the session ends — an immediate apply the
+    /// deferral never engaged in.
+    @IBAction func toggleCarvingOrder(_ sender: Any?) {
+        utilityDocking.setCarvingOrder(
+            utilityDocking.carvingOrder == .sidesFirst ? .topBottomFirst : .sidesFirst)
+    }
+
+    /// Shows the Debug toggles' state in the Dock menu, so a tester
     /// can read which state the next drag will use.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(AppDelegate.toggleLeftDocking(_:)) {
             menuItem.state = utilityDocking.region(for: .left).isEnabled ? .on : .off
+        }
+        if menuItem.action == #selector(AppDelegate.toggleCarvingOrder(_:)) {
+            menuItem.state = utilityDocking.carvingOrder == .sidesFirst ? .on : .off
         }
         return true
     }
@@ -147,6 +174,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(AppDelegate.toggleLeftDocking(_:)),
             keyEquivalent: "")
         dockMenu.addItem(toggleLeftItem)
+        let toggleCarvingItem = NSMenuItem(
+            title: "Toggle Carving Order (Debug)",
+            action: #selector(AppDelegate.toggleCarvingOrder(_:)),
+            keyEquivalent: "")
+        dockMenu.addItem(toggleCarvingItem)
 
         let dockMenuItem = NSMenuItem(title: "Dock", action: nil, keyEquivalent: "")
         dockMenuItem.submenu = dockMenu
@@ -614,6 +646,75 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         inspector.currentWidth = ph19InspectorWidth
         snippets.panelView.widthConstant = ph19SnippetsWidth
         snippets.currentWidth = ph19SnippetsWidth
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        // PH20: the carving restructure (Phase C). With a column and a
+        // row docked — both orientations occupied — an open insertion
+        // gap is closed first, and the deferral seam holds the
+        // restructure while the session flag is up; lowering the flag
+        // runs it: every old pin (structural and end-variant)
+        // deactivate-first, the transposed pins activated per live
+        // membership, the occupied sides' thicknesses re-clamped, one
+        // forced pass, every occupied chain refit. The return trip
+        // restores the sides-first geometry. PH19's tail left every
+        // side empty, so both docks rebuild the container; re-bind it.
+        // The snippets' width is pinned above the 120 static column
+        // floor first: the re-clamp is bidirectional (it raises to the
+        // minimum as well as capping), and a member below the floor
+        // would mask the kept-thickness assertion with the floor's
+        // own correction of an inconsistent pre-state.
+        let ph20SnippetsWidthBefore = snippets.panelView.widthConstant
+        snippets.panelView.widthConstant = 121
+        snippets.currentWidth = 121
+        utilityDocking.dock(snippets, inWindow: window, side: .left, at: 0)
+        utilityDocking.dock(inspector, inWindow: window, side: .top, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph20 = window.contentView as? DockingContainerView else {
+            log("SELFTEST PH20 no container")
+            return
+        }
+        let ph20FrameAtStart = window.frame
+        let ph20RowBefore = ph20.debugSideFrame(for: .top)
+        let ph20ColumnBefore = ph20.debugSideFrame(for: .left)
+        let ph20RowHeightBefore = ph20.sideThickness(for: .top)
+        let ph20ColumnWidthBefore = ph20.sideThickness(for: .left)
+        let ph20SnippetsRestingY = snippets.panelView.frame.minY
+        let ph20GapSlot = snippets.panelView.heightConstant + PaletteDividerView.dividerHeight
+        ph20.showInsertionGap(at: 0, in: .left, gapHeight: ph20GapSlot)
+        window.contentView?.layoutSubtreeIfNeeded()
+        // The gap's own witness: the member must sit shifted off its
+        // resting slot before the deferral starts — otherwise the
+        // close assertion below could pass on a gap that never opened.
+        let ph20GappedY = snippets.panelView.frame.minY
+        let ph20GapOpened = ph20GappedY != ph20SnippetsRestingY
+        // The deferral: the flag up, the policy set — nothing moves,
+        // and the gap stays open with it (an early close would move
+        // the member back to its resting slot).
+        utilityDocking.selfTestSetDragSessionActive(true)
+        utilityDocking.setCarvingOrder(.topBottomFirst)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph20DeferredRow = ph20.debugSideFrame(for: .top)
+        log("SELFTEST PH20 deferred rowMinX=\(ph20DeferredRow.minX) rowWidth=\(ph20DeferredRow.width) untouched=\(ph20DeferredRow == ph20RowBefore) gapOpened=\(ph20GapOpened) gapHeld=\(snippets.panelView.frame.minY == ph20GappedY)")
+        // The flag lowers: the gap closes, the restructure runs. The
+        // container is unflipped (y grows up), so the column's top
+        // edge reads as its frame's maxY.
+        utilityDocking.selfTestSetDragSessionActive(false)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph20RowAfter = ph20.debugSideFrame(for: .top)
+        let ph20ColumnAfter = ph20.debugSideFrame(for: .left)
+        let ph20GapClosed = snippets.panelView.frame.minY == ph20SnippetsRestingY
+        log("SELFTEST PH20b restructured rowFullWidth=\(ph20RowAfter.minX == 0 && ph20RowAfter.width == ph20.bounds.width) columnTopInset=\(ph20ColumnAfter.maxY == ph20.bounds.height - ph20RowHeightBefore - RowDividerView.hitWidth) columnHeightSolves=\(ph20ColumnAfter.height == ph20.bounds.height - ph20RowHeightBefore - RowDividerView.hitWidth) gapClosed=\(ph20GapClosed) frameStable=\(window.frame == ph20FrameAtStart) rowH=\(ph20.sideThickness(for: .top)) colW=\(ph20.sideThickness(for: .left)) thicknessKept=\(ph20.sideThickness(for: .top) == ph20RowHeightBefore && ph20.sideThickness(for: .left) == ph20ColumnWidthBefore)")
+        log("SELFTEST EQ PH20 \(ph20.resizePathEqualityDescription())")
+        // The return trip.
+        utilityDocking.setCarvingOrder(.sidesFirst)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph20RowBack = ph20.debugSideFrame(for: .top)
+        let ph20ColumnBack = ph20.debugSideFrame(for: .left)
+        log("SELFTEST PH20c restored row=\(ph20RowBack == ph20RowBefore) column=\(ph20ColumnBack == ph20ColumnBefore) frameStable=\(window.frame == ph20FrameAtStart)")
+        utilityDocking.tearAway(snippets)
+        utilityDocking.tearAway(inspector)
+        snippets.panelView.widthConstant = ph20SnippetsWidthBefore
+        snippets.currentWidth = ph20SnippetsWidthBefore
         window.contentView?.layoutSubtreeIfNeeded()
 
         log("SELFTEST frameBefore=\(frameAtStart) frameAfter=\(window.frame)")

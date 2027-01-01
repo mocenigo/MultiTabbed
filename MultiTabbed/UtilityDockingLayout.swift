@@ -798,6 +798,25 @@ final class ColumnDividerView: NSView {
     }
 }
 
+// MARK: - Carving order
+
+/// The carving policy (D2): which orientation's bands span the
+/// container's full perpendicular extent, and which lives between
+/// the other's inner edges — rows between the columns, or columns
+/// between the rows. A runtime property: the restructure protocol
+/// (D8) re-pins every installed container when it changes, and a
+/// container created afterwards inherits the current policy.
+enum DockingCarvingOrder {
+    /// Columns hug the container's left and right edges and span its
+    /// full height; rows hug its top and bottom and live between the
+    /// columns' inner edges (Phase B's shape).
+    case sidesFirst
+    /// The transpose: rows hug the container's top and bottom and
+    /// span its full width; columns hug its left and right and live
+    /// between the rows' inner edges.
+    case topBottomFirst
+}
+
 // MARK: - Docking container
 
 /// The document window's content while utilities are docked: palette
@@ -808,20 +827,28 @@ final class ColumnDividerView: NSView {
 /// membership changes rebuild a side's chain from event contexts
 /// only.
 ///
-/// The carving shape (Phase B, sides-first): the columns hug the
-/// container's left and right edges and span its full height; the rows
-/// hug its top and bottom edges and live between the columns' inner
-/// edges — each end flush with the container's edge while the
-/// adjacent column is empty, inset by the column divider's grab strip
-/// once one is docked (the end-variant pin store below). The content
-/// fills the space the bands leave: between the columns' inner edges
-/// horizontally, between the rows' inner edges vertically. With empty
-/// bands at zero extent this reduces to the two-sided geometry
-/// exactly.
+/// The carving shape (D2, a runtime policy): under `.sidesFirst` the
+/// columns hug the container's left and right edges and span its
+/// full height, and the rows hug its top and bottom and live between
+/// the columns' inner edges; under `.topBottomFirst` the transpose —
+/// rows span the full width, columns live between the rows' inner
+/// edges. The perpendicular bands' ends clear the carved bands'
+/// divider grab strips while the adjacent carved side is non-empty —
+/// each end flush with the container's edge while it is empty (the
+/// end-variant pin store below). The content fills the space the
+/// bands leave: between the columns' inner edges horizontally,
+/// between the rows' inner edges vertically, under either policy.
+/// With empty bands at zero extent this reduces to the two-sided
+/// geometry exactly.
 @MainActor
 final class DockingContainerView: NSView {
 
     let mainContentView: NSView
+    /// The carving policy this container's pins encode — set at init
+    /// (the controller passes the current policy, the inheritance
+    /// rule) and changed only through the restructure (see
+    /// setCarvingOrder(_:)).
+    private(set) var carvingOrder: DockingCarvingOrder
     private let leftColumn = PaletteColumnView()
     private let rightColumn = PaletteColumnView()
     private let topRow = PaletteRowView()
@@ -893,22 +920,23 @@ final class DockingContainerView: NSView {
         }
     }
 
-    /// The end-variant pin store: one pair per end of each row and
-    /// each row divider. The columns' membership drives the flips (see
-    /// handoverRowEndVariants); the store is named so the disposal
-    /// enumeration cannot miss it — whichever variant is active binds
-    /// the orphaned bands' ends after the views leave the hierarchy.
-    private var topRowLeading: EndVariantPair!
-    private var topRowTrailing: EndVariantPair!
-    private var bottomRowLeading: EndVariantPair!
-    private var bottomRowTrailing: EndVariantPair!
-    private var topRowDividerLeading: EndVariantPair!
-    private var topRowDividerTrailing: EndVariantPair!
-    private var bottomRowDividerLeading: EndVariantPair!
-    private var bottomRowDividerTrailing: EndVariantPair!
+    /// The end-variant pin store: the flush/inset pairs whose state
+    /// each carved side's membership drives — under `.sidesFirst`
+    /// the rows' and row dividers' leading/trailing ends against the
+    /// column dividers' full-height grab strips, under
+    /// `.topBottomFirst` the columns' and column dividers' top/bottom
+    /// ends against the row dividers' full-width strips. One
+    /// four-pair set per carved side, built with the structural pins
+    /// (the store's contents are policy-assigned; a restructure
+    /// replaces it together with them) and named so the disposal
+    /// enumeration cannot miss it — whichever variant is active
+    /// binds the orphaned bands' ends after the views leave the
+    /// hierarchy.
+    private var endVariants: [DockSide: [EndVariantPair]] = [:]
 
-    init(mainContentView: NSView) {
+    init(mainContentView: NSView, carvingOrder: DockingCarvingOrder) {
         self.mainContentView = mainContentView
+        self.carvingOrder = carvingOrder
         leftDivider = ColumnDividerView(side: .left)
         rightDivider = ColumnDividerView(side: .right)
         topRowDivider = RowDividerView(side: .top)
@@ -934,98 +962,7 @@ final class DockingContainerView: NSView {
             addSubview($0)
         }
 
-        structuralPins = [
-            // The columns hug the container's edges and span its full
-            // height (the sides-first carving); their widths are
-            // constraints that dockings and divider drags adjust.
-            leftColumn.leadingAnchor.constraint(equalTo: leadingAnchor),
-            leftColumn.topAnchor.constraint(equalTo: topAnchor),
-            leftColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
-            rightColumn.trailingAnchor.constraint(equalTo: trailingAnchor),
-            rightColumn.topAnchor.constraint(equalTo: topAnchor),
-            rightColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
-            // The rows hug the container's top and bottom; their
-            // heights are constraints like the columns' widths. Their
-            // leading/trailing ends live in the end-variant store:
-            // flush with the container's edges while the adjacent
-            // column is empty, inset by its column divider's grab
-            // strip once one is docked.
-            topRow.topAnchor.constraint(equalTo: topAnchor),
-            bottomRow.bottomAnchor.constraint(equalTo: bottomAnchor),
-            // The document content fills the space the bands leave:
-            // between the columns' inner edges, and between the rows'
-            // inner edges (empty rows take zero extent, so this
-            // reduces to the container's own edges exactly).
-            mainContentView.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
-            mainContentView.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
-            mainContentView.topAnchor.constraint(equalTo: topRow.bottomAnchor),
-            mainContentView.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
-            // The column dividers sit on the content side of their
-            // column's edge, like native split view dividers — full
-            // container height, so their strips stay grabbable where
-            // they cross a row.
-            leftDivider.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
-            leftDivider.topAnchor.constraint(equalTo: topAnchor),
-            leftDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
-            leftDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
-            rightDivider.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
-            rightDivider.topAnchor.constraint(equalTo: topAnchor),
-            rightDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
-            rightDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
-            // The row dividers sit on the content side of their row's
-            // inner edge; their leading/trailing ends live in the
-            // end-variant store with the rows' own.
-            topRowDivider.topAnchor.constraint(equalTo: topRow.bottomAnchor),
-            topRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
-            bottomRowDivider.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
-            bottomRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
-        ]
-        NSLayoutConstraint.activate(structuralPins)
-
-        // The end-variant store. Flush: the band's end reaches the
-        // container's edge exactly — an empty column takes zero extent
-        // and hides its divider, so there is no grab strip to clear,
-        // and a first row dock hugs the window's edge like a first
-        // column dock does. Inset: the end clears the adjacent
-        // column divider's full-height grab strip (the strip would
-        // otherwise sit over the row's end palettes). Both columns
-        // start empty, so every end starts flush.
-        let hit = ColumnDividerView.hitWidth
-        topRowLeading = EndVariantPair(
-            flush: topRow.leadingAnchor.constraint(equalTo: leadingAnchor),
-            inset: topRow.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor, constant: hit),
-            startsInset: false)
-        topRowTrailing = EndVariantPair(
-            flush: topRow.trailingAnchor.constraint(equalTo: trailingAnchor),
-            inset: topRow.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor, constant: -hit),
-            startsInset: false)
-        bottomRowLeading = EndVariantPair(
-            flush: bottomRow.leadingAnchor.constraint(equalTo: leadingAnchor),
-            inset: bottomRow.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor, constant: hit),
-            startsInset: false)
-        bottomRowTrailing = EndVariantPair(
-            flush: bottomRow.trailingAnchor.constraint(equalTo: trailingAnchor),
-            inset: bottomRow.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor, constant: -hit),
-            startsInset: false)
-        // The row dividers' ends clear the same strips, so no two
-        // grab strips ever overlap and no 8x8 crossing exists to
-        // hit-test-order.
-        topRowDividerLeading = EndVariantPair(
-            flush: topRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
-            inset: topRowDivider.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor, constant: hit),
-            startsInset: false)
-        topRowDividerTrailing = EndVariantPair(
-            flush: topRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
-            inset: topRowDivider.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor, constant: -hit),
-            startsInset: false)
-        bottomRowDividerLeading = EndVariantPair(
-            flush: bottomRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
-            inset: bottomRowDivider.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor, constant: hit),
-            startsInset: false)
-        bottomRowDividerTrailing = EndVariantPair(
-            flush: bottomRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
-            inset: bottomRowDivider.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor, constant: -hit),
-            startsInset: false)
+        rebuildStructuralPins()
 
         leftWidthConstraint = leftColumn.widthAnchor.constraint(equalToConstant: 0)
         rightWidthConstraint = rightColumn.widthAnchor.constraint(equalToConstant: 0)
@@ -1044,6 +981,222 @@ final class DockingContainerView: NSView {
 
     var isEmpty: Bool {
         DockSide.allCases.allSatisfy { documents(for: $0).isEmpty }
+    }
+
+    /// Builds and activates this policy's structural pins and
+    /// end-variant store (D2). Deactivate-first across both sets:
+    /// every old pin — structural and whichever end variants are
+    /// active — goes down before any new pin activates, so no solve
+    /// ever sees two pins on one edge (the double-pin conflict
+    /// invariant 2(a) forbids; the two sets swap edges that coincide
+    /// when the policy flips). The end variants' starting state reads
+    /// the carved sides' live membership, so a rebuild on a populated
+    /// container lands on the same geometry the handover discipline
+    /// keeps between rebuilds.
+    private func rebuildStructuralPins() {
+        NSLayoutConstraint.deactivate(structuralPins)
+        NSLayoutConstraint.deactivate(allEndVariantPins())
+        endVariants = [:]
+
+        let columnHit = ColumnDividerView.hitWidth
+        let rowHit = RowDividerView.hitWidth
+
+        switch carvingOrder {
+        case .sidesFirst:
+            structuralPins = [
+                // The columns hug the container's edges and span its
+                // full height; their widths are constraints that
+                // dockings and divider drags adjust.
+                leftColumn.leadingAnchor.constraint(equalTo: leadingAnchor),
+                leftColumn.topAnchor.constraint(equalTo: topAnchor),
+                leftColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
+                rightColumn.trailingAnchor.constraint(equalTo: trailingAnchor),
+                rightColumn.topAnchor.constraint(equalTo: topAnchor),
+                rightColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
+                // The rows hug the container's top and bottom; their
+                // heights are constraints like the columns' widths.
+                // Their leading/trailing ends live in the end-variant
+                // store: flush with the container's edges while the
+                // adjacent column is empty, inset by its column
+                // divider's grab strip once one is docked.
+                topRow.topAnchor.constraint(equalTo: topAnchor),
+                bottomRow.bottomAnchor.constraint(equalTo: bottomAnchor),
+                // The document content fills the space the bands
+                // leave: between the columns' inner edges, and between
+                // the rows' inner edges (empty rows take zero extent,
+                // so this reduces to the container's own edges
+                // exactly) — the same four pins under either policy.
+                mainContentView.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
+                mainContentView.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
+                mainContentView.topAnchor.constraint(equalTo: topRow.bottomAnchor),
+                mainContentView.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
+                // The column dividers sit on the content side of
+                // their column's edge, like native split view
+                // dividers — full container height, so their strips
+                // stay grabbable where they cross a row.
+                leftDivider.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
+                leftDivider.topAnchor.constraint(equalTo: topAnchor),
+                leftDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
+                leftDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
+                rightDivider.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
+                rightDivider.topAnchor.constraint(equalTo: topAnchor),
+                rightDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
+                rightDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
+                // The row dividers sit on the content side of their
+                // row's inner edge; their leading/trailing ends live
+                // in the end-variant store with the rows' own.
+                topRowDivider.topAnchor.constraint(equalTo: topRow.bottomAnchor),
+                topRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
+                bottomRowDivider.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
+                bottomRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
+            ]
+            // Flush: the band's end reaches the container's edge
+            // exactly — an empty column takes zero extent and hides
+            // its divider, so there is no grab strip to clear, and a
+            // first row dock hugs the window's edge like a first
+            // column dock does. Inset: the end clears the adjacent
+            // column divider's full-height grab strip (the strip
+            // would otherwise sit over the row's end palettes). The
+            // row dividers' ends clear the same strips, so no two
+            // grab strips ever overlap and no 8x8 crossing exists to
+            // hit-test-order.
+            endVariants[.left] = [
+                EndVariantPair(
+                    flush: topRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    inset: topRow.leadingAnchor.constraint(
+                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                    startsInset: !leftDocuments.isEmpty),
+                EndVariantPair(
+                    flush: bottomRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    inset: bottomRow.leadingAnchor.constraint(
+                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                    startsInset: !leftDocuments.isEmpty),
+                EndVariantPair(
+                    flush: topRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    inset: topRowDivider.leadingAnchor.constraint(
+                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                    startsInset: !leftDocuments.isEmpty),
+                EndVariantPair(
+                    flush: bottomRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    inset: bottomRowDivider.leadingAnchor.constraint(
+                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                    startsInset: !leftDocuments.isEmpty),
+            ]
+            endVariants[.right] = [
+                EndVariantPair(
+                    flush: topRow.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    inset: topRow.trailingAnchor.constraint(
+                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                    startsInset: !rightDocuments.isEmpty),
+                EndVariantPair(
+                    flush: bottomRow.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    inset: bottomRow.trailingAnchor.constraint(
+                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                    startsInset: !rightDocuments.isEmpty),
+                EndVariantPair(
+                    flush: topRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    inset: topRowDivider.trailingAnchor.constraint(
+                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                    startsInset: !rightDocuments.isEmpty),
+                EndVariantPair(
+                    flush: bottomRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    inset: bottomRowDivider.trailingAnchor.constraint(
+                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                    startsInset: !rightDocuments.isEmpty),
+            ]
+
+        case .topBottomFirst:
+            // The transpose: the rows hug the container's top and
+            // bottom and span its full width; the columns hug its left
+            // and right and live between the rows' inner edges.
+            structuralPins = [
+                leftColumn.leadingAnchor.constraint(equalTo: leadingAnchor),
+                rightColumn.trailingAnchor.constraint(equalTo: trailingAnchor),
+                topRow.topAnchor.constraint(equalTo: topAnchor),
+                topRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+                topRow.trailingAnchor.constraint(equalTo: trailingAnchor),
+                bottomRow.bottomAnchor.constraint(equalTo: bottomAnchor),
+                bottomRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+                bottomRow.trailingAnchor.constraint(equalTo: trailingAnchor),
+                // The content's four pins are the same under either
+                // policy.
+                mainContentView.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
+                mainContentView.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
+                mainContentView.topAnchor.constraint(equalTo: topRow.bottomAnchor),
+                mainContentView.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
+                // The column dividers sit on the content side of
+                // their column's edge; their top/bottom ends live in
+                // the end-variant store, like the rows' ends under
+                // `.sidesFirst`.
+                leftDivider.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
+                leftDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
+                rightDivider.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
+                rightDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
+                // The row dividers sit on the content side of their
+                // row's inner edge and span the container's full
+                // width — the transpose of the column dividers' full
+                // height under `.sidesFirst`.
+                topRowDivider.topAnchor.constraint(equalTo: topRow.bottomAnchor),
+                topRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
+                topRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
+                topRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
+                bottomRowDivider.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
+                bottomRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
+                bottomRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
+                bottomRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
+            ]
+            // The columns' and column dividers' top/bottom ends carry
+            // the variants against the row dividers' full-width grab
+            // strips — the transpose of the `.sidesFirst` store. An
+            // empty row takes zero extent and hides its divider, so a
+            // non-empty perpendicular band reaches the container's
+            // edge exactly.
+            endVariants[.top] = [
+                EndVariantPair(
+                    flush: leftColumn.topAnchor.constraint(equalTo: topAnchor),
+                    inset: leftColumn.topAnchor.constraint(
+                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                    startsInset: !topDocuments.isEmpty),
+                EndVariantPair(
+                    flush: leftDivider.topAnchor.constraint(equalTo: topAnchor),
+                    inset: leftDivider.topAnchor.constraint(
+                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                    startsInset: !topDocuments.isEmpty),
+                EndVariantPair(
+                    flush: rightColumn.topAnchor.constraint(equalTo: topAnchor),
+                    inset: rightColumn.topAnchor.constraint(
+                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                    startsInset: !topDocuments.isEmpty),
+                EndVariantPair(
+                    flush: rightDivider.topAnchor.constraint(equalTo: topAnchor),
+                    inset: rightDivider.topAnchor.constraint(
+                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                    startsInset: !topDocuments.isEmpty),
+            ]
+            endVariants[.bottom] = [
+                EndVariantPair(
+                    flush: leftColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
+                    inset: leftColumn.bottomAnchor.constraint(
+                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                    startsInset: !bottomDocuments.isEmpty),
+                EndVariantPair(
+                    flush: leftDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
+                    inset: leftDivider.bottomAnchor.constraint(
+                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                    startsInset: !bottomDocuments.isEmpty),
+                EndVariantPair(
+                    flush: rightColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
+                    inset: rightColumn.bottomAnchor.constraint(
+                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                    startsInset: !bottomDocuments.isEmpty),
+                EndVariantPair(
+                    flush: rightDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
+                    inset: rightDivider.bottomAnchor.constraint(
+                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                    startsInset: !bottomDocuments.isEmpty),
+            ]
+        }
+        NSLayoutConstraint.activate(structuralPins)
     }
 
     /// A window resize re-clamps the sides' thickness constants: they
@@ -1082,19 +1235,21 @@ final class DockingContainerView: NSView {
     /// end whose adjacent perpendicular side is non-empty (a hidden
     /// divider protects nothing; its end stays flush).
     ///
-    /// The sides-first carving (Phase B's fixed shape; the carving
-    /// policy enum lands with Phase C): the columns span the
-    /// container's full height, so a vertical side's length budget
-    /// reads the container's extent exactly. A horizontal side (a
-    /// row) is carved between the columns: its extent is the
-    /// container's width less each non-empty column's thickness
-    /// constant and its divider's grab-strip inset.
+    /// The carving policy decides which sides read the container's
+    /// extent exactly: the carved orientation's bands span the
+    /// container's full perpendicular extent, so their length budget
+    /// is it; the other orientation's bands are carved between them —
+    /// a row between the columns under `.sidesFirst`, a column
+    /// between the rows under `.topBottomFirst` — so their extent is
+    /// the container's own less each non-empty carved neighbor's
+    /// thickness constant and its divider's grab-strip inset.
     private func constantDerivedSideLength(for side: DockSide) -> CGFloat {
         let containerExtent = side.orientation.length(of: self)
-        guard side.orientation == .horizontal else { return containerExtent }
+        guard side.orientation != carvedOrientation() else { return containerExtent }
         var length = containerExtent
-        for column in [DockSide.left, .right] where !documents(for: column).isEmpty {
-            length -= sideThickness(for: column) + ColumnDividerView.hitWidth
+        for neighbor in DockSide.allCases
+        where neighbor.orientation != side.orientation && !documents(for: neighbor).isEmpty {
+            length -= sideThickness(for: neighbor) + carvedDividerHitWidth(neighbor.orientation)
         }
         return length
     }
@@ -1145,10 +1300,7 @@ final class DockingContainerView: NSView {
     }
 
     private func allEndVariantPins() -> [NSLayoutConstraint] {
-        [topRowLeading, topRowTrailing, bottomRowLeading, bottomRowTrailing,
-         topRowDividerLeading, topRowDividerTrailing, bottomRowDividerLeading, bottomRowDividerTrailing]
-            .compactMap { $0 }
-            .flatMap { [$0.flush, $0.inset] }
+        endVariants.values.flatMap { $0 }.flatMap { [$0.flush, $0.inset] }
     }
 
     // MARK: Membership
@@ -1168,12 +1320,12 @@ final class DockingContainerView: NSView {
         // constraint-driven from here on.
         document.panelView.translatesAutoresizingMaskIntoConstraints = false
         sideView(for: side).addSubview(document.panelView)
-        // A column's membership change flips the adjacent rows' ends
-        // (flush/inset) BEFORE the thickness write below: the write's
-        // forced layout pass and the perpendicular refit must budget
-        // the post-handover extent.
-        if side.orientation == .vertical {
-            handoverRowEndVariants(aroundColumn: side)
+        // A carved side's membership change flips the perpendicular
+        // bands' ends (flush/inset) BEFORE the thickness write below:
+        // the write's forced layout pass and the perpendicular refit
+        // must budget the post-handover extent.
+        if drivesEndVariants(side) {
+            handoverEndVariants(around: side)
         }
         // The side reaches its final thickness before the palette's
         // chain pins activate: a solve in between would catch the
@@ -1206,8 +1358,8 @@ final class DockingContainerView: NSView {
         // updateSideVisibility — the emptying remove's zeroing write
         // is itself a thickness write in the perpendicular refit's
         // trigger list.
-        if side.orientation == .vertical {
-            handoverRowEndVariants(aroundColumn: side)
+        if drivesEndVariants(side) {
+            handoverEndVariants(around: side)
         }
         rebuildChain(for: side)
         updateSideVisibility()
@@ -1221,17 +1373,45 @@ final class DockingContainerView: NSView {
         refitPerpendicular(to: side)
     }
 
-    /// Flips the rows' (and row dividers') ends adjacent to the given
-    /// column to match its membership — deactivate-first (exactly one
+    /// Flips the end variants the given carved side's membership
+    /// drives — the rows' (and row dividers') ends around a column
+    /// under `.sidesFirst`, the columns' (and column dividers') around
+    /// a row under `.topBottomFirst` — deactivate-first (exactly one
     /// variant active ever), and before the caller's thickness write,
     /// so the write's forced layout pass and the perpendicular refit
     /// budget the post-handover extent.
-    private func handoverRowEndVariants(aroundColumn column: DockSide) {
-        let inset = !documents(for: column).isEmpty
-        let pairs: [EndVariantPair] = column == .left
-            ? [topRowLeading, bottomRowLeading, topRowDividerLeading, bottomRowDividerLeading]
-            : [topRowTrailing, bottomRowTrailing, topRowDividerTrailing, bottomRowDividerTrailing]
-        pairs.forEach { $0.setInset(inset) }
+    private func handoverEndVariants(around side: DockSide) {
+        let inset = !documents(for: side).isEmpty
+        endVariants[side]?.forEach { $0.setInset(inset) }
+    }
+
+    /// Whether this side's membership drives the end-variant flips —
+    /// the carved orientation's sides under the current policy
+    /// (columns under `.sidesFirst`, rows under `.topBottomFirst`).
+    private func drivesEndVariants(_ side: DockSide) -> Bool {
+        side.orientation == carvedOrientation()
+    }
+
+    /// The orientation whose bands span the container's full
+    /// perpendicular extent under the current policy — the columns'
+    /// under `.sidesFirst`, the rows' under `.topBottomFirst`.
+    private func carvedOrientation() -> DockOrientation {
+        carvingOrder == .sidesFirst ? .vertical : .horizontal
+    }
+
+    /// The grab-strip width the carved orientation's own dividers
+    /// claim — the strips the perpendicular bands' ends inset against
+    /// under the current policy.
+    private func carvedDividerHitWidth(_ axis: DockOrientation) -> CGFloat {
+        axis == .vertical ? ColumnDividerView.hitWidth : RowDividerView.hitWidth
+    }
+
+    /// The member-viable thickness floor the pair rebalance never
+    /// squeezes the opposite carved side below — the 120 a
+    /// member-filled column stays viable above, the 44 pt sliver a
+    /// member-filled row scrolls above (the deliberate asymmetry).
+    private func carvedRebalanceFloor(_ axis: DockOrientation) -> CGFloat {
+        axis == .vertical ? Self.minimumColumnFloor : PaletteDividerView.minimumPaletteHeight
     }
 
     private func membership(of document: UtilityDocument) -> DockSide? {
@@ -1328,6 +1508,33 @@ final class DockingContainerView: NSView {
         return window.convertToScreen(view.convert(view.bounds, to: nil))
     }
 
+    // MARK: Carving order
+
+    /// Applies a new carving policy to this container — the D8
+    /// restructure. The controller closes the insertion gap first
+    /// (an open gap against pre-restructure geometry is
+    /// meaningless); here every old pin — structural and
+    /// end-variant, deactivate-first across both sets — goes down
+    /// before the new policy's activate, every occupied side's
+    /// thickness re-clamps against the new carving's arithmetic
+    /// (empty sides keep their zero, which belongs to
+    /// updateSideVisibility), one forced layout pass gives the refit
+    /// fresh frames, and every occupied chain refits. A fresh
+    /// container instead receives the policy at init (the
+    /// inheritance rule).
+    func setCarvingOrder(_ order: DockingCarvingOrder) {
+        guard order != carvingOrder else { return }
+        carvingOrder = order
+        rebuildStructuralPins()
+        for side in DockSide.allCases where !documents(for: side).isEmpty {
+            setSideThickness(sideThickness(for: side), for: side)
+        }
+        layoutSubtreeIfNeeded()
+        for side in DockSide.allCases where !documents(for: side).isEmpty {
+            fitColumn(for: side, excluding: nil)
+        }
+    }
+
     // MARK: Side thickness
 
     /// The side's thickness constant: a column's width, a row's
@@ -1351,10 +1558,10 @@ final class DockingContainerView: NSView {
     /// the palette's shaped width (only row members' length writes and
     /// the floating grips sync currentWidth; a column's writes never
     /// touch it), so the cap keeps winning at every later write — no
-    /// ratchet. A column's cap also reserves the rows' inset strips —
-    /// the same reserve `grow` applies — or the row's required end
-    /// pins would over-demand the container and the engine would grow
-    /// the window to fit (invariant 1).
+    /// ratchet. A carved side's cap also reserves the perpendicular
+    /// bands' inset strips — the same reserve `grow` applies — or
+    /// their required end pins would over-demand the container and the
+    /// engine would grow the window to fit (invariant 1).
     func setSideThickness(_ thickness: CGFloat, for side: DockSide) {
         let axis = side.orientation
         let documents = self.documents(for: side)
@@ -1363,8 +1570,8 @@ final class DockingContainerView: NSView {
         let otherThickness = sideThickness(for: opposite)
         let mainMinimum = axis == .vertical ? Self.minimumMainWidth : Self.minimumMainHeight
         let total = max(axis.thickness(of: self) - otherThickness, 0)
-        let reservedStrips = axis == .vertical
-            ? ColumnDividerView.hitWidth * (self.documents(for: opposite).isEmpty ? 1 : 2)
+        let reservedStrips = axis == carvedOrientation()
+            ? carvedDividerHitWidth(axis) * (self.documents(for: opposite).isEmpty ? 1 : 2)
             : 0
         let available = min(max(total - mainMinimum, minimum), max(total - reservedStrips, 0))
         let clamped = min(max(thickness, minimum), available)
@@ -1602,31 +1809,34 @@ final class DockingContainerView: NSView {
         // Invariant 1: a side never demands more than the window
         // holds. An over-sized palette squeezes into the available
         // space instead of forcing an unsatisfiable solve — the
-        // window-collapse class. The rows' ends inset past this
-        // column's grab strip — and past the opposite column's when
-        // it holds members (the handover flips the variants before
-        // this write) — so a column's cap reserves those strips: an
-        // over-wide dock would otherwise demand a negative row
-        // extent. Rows hug the container's top and bottom edges
-        // flush, so a row's own cap needs no reserve.
+        // window-collapse class. Under the current policy the
+        // perpendicular bands' ends inset past this carved side's
+        // grab strip — and past the opposite carved side's when it
+        // holds members (the handover flips the variants before this
+        // write) — so a carved side's cap reserves those strips: an
+        // over-wide dock would otherwise demand a negative
+        // perpendicular extent. The other orientation's bands hug the
+        // container's edges flush, so their own caps need no
+        // reserve.
         let opposite = DockSide.opposite(of: side)
         let other = sideThickness(for: opposite)
         let extent = axis.thickness(of: self)
-        if axis == .vertical, !documents(for: opposite).isEmpty {
-            // The pair rebalance: the opposite column may be
+        if axis == carvedOrientation(), !documents(for: opposite).isEmpty {
+            // The pair rebalance: the opposite carved side may be
             // over-committed from its own dock against an empty near
             // side — capped then at the whole window less its strip,
-            // which no second column can join. The newcomer claims
-            // first (the newcomer's dock is the reason the budget
-            // changed), the opposite gives back whatever the window
-            // cannot hold for both, never below the 120 floor a
-            // member-filled column stays viable above (below it the
-            // member's own required pins conflict — a 0-width band
-            // cannot hold a palette). The write bypasses
-            // setSideThickness deliberately: this is the one place
-            // the opposite's shaped-width floor must lose.
-            let budget = max(extent - 2 * ColumnDividerView.hitWidth, 0)
-            let claim = min(desired, max(budget - Self.minimumColumnFloor, 0))
+            // which no second carved side can join. The newcomer
+            // claims first (the newcomer's dock is the reason the
+            // budget changed), the opposite gives back whatever the
+            // window cannot hold for both, never below the floor a
+            // member-filled side stays viable above (below it the
+            // member's own required pins conflict — a zero-extent
+            // band cannot hold a palette; the 44-vs-120 asymmetry
+            // between the orientations is deliberate). The write
+            // bypasses setSideThickness deliberately: this is the
+            // one place the opposite's shaped-width floor must lose.
+            let budget = max(extent - 2 * carvedDividerHitWidth(axis), 0)
+            let claim = min(desired, max(budget - carvedRebalanceFloor(axis), 0))
             let oppositeCap = max(budget - claim, 0)
             if other > oppositeCap {
                 thicknessConstraint(for: opposite).constant = oppositeCap
@@ -1634,8 +1844,8 @@ final class DockingContainerView: NSView {
             constraint.constant = claim
             return
         }
-        let reservedStrips = axis == .vertical
-            ? ColumnDividerView.hitWidth * (documents(for: opposite).isEmpty ? 1 : 2)
+        let reservedStrips = axis == carvedOrientation()
+            ? carvedDividerHitWidth(axis) * (documents(for: opposite).isEmpty ? 1 : 2)
             : 0
         constraint.constant = min(desired, max(extent - other - reservedStrips, 0))
     }

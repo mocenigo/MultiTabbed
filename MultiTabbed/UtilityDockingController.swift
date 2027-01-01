@@ -106,6 +106,17 @@ final class UtilityDockingController {
     private var gappedContainer: DockingContainerView?
     private let highlightView = ZoneHighlightView()
     private var windowCloseSubscription: NotificationToken?
+    /// The current carving policy — handed to every installed
+    /// container at once through the restructure, and to fresh
+    /// containers at install (the inheritance rule).
+    private(set) var carvingOrder: DockingCarvingOrder = .sidesFirst
+    /// Whether a palette drag session is live — the restructure's
+    /// deferral trigger (D8): a policy set mid-session stores and
+    /// lands at the session's end. The reachable mid-session callers
+    /// are programmatic (an lldb setter call, the self-test's
+    /// session-flag seam); a menu click cannot arrive mid-drag.
+    private(set) var isDragSessionActive = false
+    private var pendingCarvingApply = false
 
     init() {
         // Detach docked utilities before their host window goes away.
@@ -205,6 +216,8 @@ final class UtilityDockingController {
     /// the landing stripe of any document window under the cursor, and
     /// docks on mouse up.
     func beginDraggingUtility(_ document: UtilityDocument) {
+        isDragSessionActive = true
+        defer { endDragSession() }
         let mouseStart = NSEvent.mouseLocation
         let panelFrame = screenFrame(of: document)
         let offset = NSPoint(
@@ -280,6 +293,47 @@ final class UtilityDockingController {
                 break
             }
         }
+    }
+
+    // MARK: Carving order
+
+    /// Sets the carving policy. Stores immediately; the restructure
+    /// (D8) runs now, or — while a drag session is live — at the
+    /// session's end (the deferral).
+    func setCarvingOrder(_ order: DockingCarvingOrder) {
+        guard order != carvingOrder else { return }
+        carvingOrder = order
+        if isDragSessionActive {
+            pendingCarvingApply = true
+            return
+        }
+        applyCarvingOrderNow()
+    }
+
+    /// The restructure: close every insertion gap first (a gap pin
+    /// survives a structural rebuild; an open gap against
+    /// pre-restructure geometry is meaningless) — on every container,
+    /// not only the tracked one — then hand the policy to every
+    /// installed container: the deactivate-first re-pin of both pin
+    /// sets, the all-sides re-clamp, one forced layout pass, the
+    /// all-chains refit.
+    private func applyCarvingOrderNow() {
+        closeInsertionGap()
+        for container in containers.values {
+            container.hideInsertionGap()
+        }
+        for container in containers.values {
+            container.setCarvingOrder(carvingOrder)
+        }
+    }
+
+    /// The drag session's end — the deferred restructure's landing
+    /// spot: the flag lowers, and a policy set mid-session applies.
+    private func endDragSession() {
+        isDragSessionActive = false
+        guard pendingCarvingApply else { return }
+        pendingCarvingApply = false
+        applyCarvingOrderNow()
     }
 
     /// The landing zone under the cursor, resolved by the corner
@@ -624,7 +678,8 @@ final class UtilityDockingController {
             preconditionFailure("Expected a document window with content")
         }
 
-        let container = DockingContainerView(mainContentView: contentView)
+        let container = DockingContainerView(
+            mainContentView: contentView, carvingOrder: carvingOrder)
         window.contentView = container
         containers[window] = container
         return container
@@ -640,6 +695,19 @@ final class UtilityDockingController {
     }
 
     #if DEBUG
+    /// The PH20 deferral seam: raises and lowers the drag-session
+    /// flag through the same end-of-session path a real drag runs —
+    /// a policy set while the seam's flag is up defers, and lowering
+    /// the flag applies it. The self-test cannot run modal drags, so
+    /// it drives the flag directly (D8).
+    func selfTestSetDragSessionActive(_ active: Bool) {
+        if active {
+            isDragSessionActive = true
+        } else {
+            endDragSession()
+        }
+    }
+
     /// The self-test's corner-probe entry (PH17): the target the drag
     /// path would resolve at the given point, or nil where a drop
     /// refuses.

@@ -16,6 +16,12 @@ every claim against the current source
 `UtilityDockingController.swift`, `AppDelegate.swift`) and the README's
 utility-docking section.
 
+Implementation status: phases A (axis refactor), B (rows), and C
+(carving order) are implemented, reviewer-approved, and verified —
+their records live in `HANDOFF.md` (review rounds, self-test, and the
+interactive checklists). Phase D (the rail) and E (README/API/
+HANDOFF) remain.
+
 ## 1. Requirements
 
 From the user, restated:
@@ -794,9 +800,17 @@ implementation, not during.
   session ends, an immediate apply the deferral never engaged in;
   the step would pass vacuously. The mid-session drivers are the
   **lldb setter call** (the checklist's mid-drag step) and the
-  **session-flag seam** (the self-test's PH19) — the same drivers the
+  **session-flag seam** (the self-test's PH20) — the same drivers the
   deferral was designed for; the item keeps the left-docking toggle's
-  shape, empty key equivalent included.
+  shape, empty key equivalent included. The deferral is scoped to the
+  **palette drag session** by design; the divider-drag loops (seam,
+  column, row) apply a programmatic policy change immediately — every
+  write stays clamped through `setSideThickness`, so invariant 1
+  holds, but the gesture continues from a stale snapshot (a visible
+  jump). Recorded as a conscious scope decision at Phase C review:
+  only the palette session needs the defer-and-apply contract (D8);
+  plumbing the flag into the divider loops is churn against a
+  programmatic-only scenario.
 
 ## 4. Invariants (rotated, not weakened; the audit list)
 
@@ -895,23 +909,32 @@ implementation, not during.
   (defer-and-apply, gap-closing, forced layout pass, all-sides
   re-clamp + refit), inheritance on container install, the Debug
   menu driver, the launch wiring. Self-test
-  gains PH19 (restructure with both orientations docked: window
-  frame identical, all four bands' geometry solved, gap closed,
-  forced layout pass, re-clamp + refit after — the deferral itself
+  gains PH20 (restructure with both orientations docked: window
+  frame identical, all four bands' geometry solved, gap closed — with
+  the gap's opening witnessed first, so the close cannot pass
+  vacuously — and the gap held open through the deferral, forced
+  layout pass, re-clamp + refit after — the deferral itself
   is exercised programmatically: set the policy with the session
   flag up, assert the restructure waits, end the session, assert it
   ran — the self-test cannot run modal drags, so it drives the flag
-  seam directly). Checklist: toggle mid-run with mixed docked
+  seam directly; the arm is PH20 because Phase B's review rounds
+  already spent PH19 on the pair rebalance). Checklist: toggle mid-run with mixed docked
   sides; toggle mid-drag — set the policy from lldb while a drag
   session is live, verify the restructure lands at the drag's end;
   launch under both policies; a fresh window after a toggle inherits
   the policy.
 - **D — collapse in rows** (the rail, or the fallback if rejected):
-  PH20 (rail collapse/expand in a row; refit accounting; seam/handle
+  PH21 (rail collapse/expand in a row; refit accounting; seam/handle
   inert rules; the slot width; tear-away from a rail — the carried
   width is the shaped one, `currentWidth` never 30; the
   deactivate-first header swap in both directions) and its checklist
   mirror. With the rail, the chevron unhides for row-docked palettes.
+  Carried from Phase C review: a transposed disabled-band probe —
+  under `.topBottomFirst`, a row docked and a flanking column
+  **disabled**, a cursor on the row's near end falls inside the
+  column's claimed band and the drop is refused (the accepted
+  transpose of Phase B's rule); walk it once so the one region rule
+  whose transposition no arm asserts is on record.
 - **E — README (the four-side story, the carving policy, corner rules,
   the tear-away promises per axis), API reference, HANDOFF.**
 
