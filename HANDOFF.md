@@ -23,8 +23,12 @@ history; the design itself lives in `FOUR-SIDE-DOCKING-PLAN.md`
 - The four-side plan was designed and reviewed iteratively by three
   reviewer agents until all approved (round 11); the user settled the
   four open decisions (plan section 6). Plan commits through `a14d69c`.
-- **Phase A (axis refactor, no behavior change) is implemented and
-  self-test-verified.** Its implementation-review rounds are next.
+- **Phase A (axis refactor, no behavior change) is implemented,
+  self-test-verified, and approved by all three reviewers** (commit
+  `c6c25a7`; the review loop ran three rounds — round 1 found the
+  insert-path budget defect, round 2 two one-line handoff slips,
+  round 3 approved with no findings on the same tree). Its
+  automated-UI-test stage (the S0–S9 checklist below) is next.
 
 ## The process contract (user-mandated)
 
