@@ -50,8 +50,25 @@ history; the design itself lives in `FOUR-SIDE-DOCKING-PLAN.md`
   lines; the interactive flows verified (the menu toggle and title
   swap, the band riding the bar byte-exact both ways, the column
   span, the per-window independence across a second window, the
-  live drop behavior). The Rust port of this feature follows the
-  same loop (see the MultiTabbed-rs plan).
+  live drop behavior). **The Rust port is implemented, verified,
+  and approved through the same loop** (commit `19cda04`): the mirror
+  module `src/window_root_view.rs`, the six controller folds, the
+  runtime-built View menu (AppKit injects the tabbing items around
+  ours), and the PH22 arm with the flipped-container reads adapted.
+  Round 1 CHANGES REQUIRED (Mistral: the summary label never added to
+  the hierarchy plus its layout divergence; GLM: a `never_loop` clippy
+  ERROR the warning-count evidence could not see) — both folded into
+  the exact Swift label mirror (addSubview + centerY/leading-8 pins,
+  `secondaryLabelColor`, `ByTruncatingHead`, `summary()` reading the
+  label); DeepSeek contributed the `label_installed()` guard required
+  at both summaryOk sites (a detached label still returns its
+  string). Round 2 APPROVE FOR TESTING from all three, empty
+  findings, each after an independent rebuild and suite run. The
+  55-line suite byte-identical over the frozen 50-line base, run to
+  run; both profiles warning-free; clippy at HEAD's set, zero errors;
+  the interactive flows verified with CGEvent drags and AX menu
+  presses, including a mechanical A/B capture diff (toggle hide:
+  128 rows move).
 - **Phase C (carving order) is implemented, self-test-verified,
   approved by all three reviewers, and its interactive checklist
   passed** — the `DockingCarvingOrder` policy enum
@@ -202,9 +219,9 @@ Still owed by Phase A per the plan: the full S0–S9 checklist re-run
    "Phase B UI-test results").
 4. ~~Phase C (carving order): implement, review loop, checklist~~ —
    done (approved round 1; see the Phase C section below).
-5. ~~The status bar: implement, review loop, interactive checks~~ —
-   done (see the status-bar bullet above); the Rust port of the
-   feature follows.
+5. ~~The status bar: implement, review loop, interactive checks —
+   Swift and the Rust port~~ — done on both sides (see the
+   status-bar bullet above; Rust closure `19cda04`).
 6. Phase D (the rail), then E (README/API/HANDOFF).
 
 ## The S0–S9 checklist (the base suite; phase mirrors extend it)
@@ -526,13 +543,17 @@ decisions, no action: divider-drag loops stay outside the deferral
 
 ## Repository state
 
-HEAD: `6636369` (Phase C, carving order; Phase B approved and closed
-at `6e30ee5`; the pair-rebalance fix `7789eb1`, the round-1 fix
-`9d8b134`, the rows implementation `b9ca171`; Phase A approved and
-closed at `b5195f7`, the axis refactor `c6c25a7`; the plan with
-decisions settled `a14d69c`). The next commit lands the status-bar
-feature with its review and verification records. Untracked:
-`Snippets Window.jpg` — never commit it. Do not push unless asked.
+HEAD: `36032e1` (the status bar; Phase C approved and closed at
+`6636369`, Phase B at `6e30ee5`, the pair-rebalance fix `7789eb1`,
+the round-1 fix `9d8b134`, the rows implementation `b9ca171`; Phase A
+approved and closed at `b5195f7`, the axis refactor `c6c25a7`; the
+plan with decisions settled `a14d69c`). The Rust port in
+`../MultiTabbed-rs` stands at `19cda04` (the status-bar mirror; the
+Phase C port `db450c4`, Phase B `87facfc`): both repos are feature
+complete and tested for the four-sided docking, the carving order,
+and the status bar — nothing pending in either working tree.
+Untracked: `Snippets Window.jpg` — never commit it. Do not push
+unless asked.
 
 ## Build and run
 
