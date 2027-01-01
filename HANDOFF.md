@@ -23,17 +23,24 @@ history; the design itself lives in `FOUR-SIDE-DOCKING-PLAN.md`
 - The four-side plan was designed and reviewed iteratively by three
   reviewer agents until all approved (round 11); the user settled the
   four open decisions (plan section 6). Plan commits through `a14d69c`.
-- **Phase B (rows) is implemented, self-test-verified, and approved
-  by all three reviewers** (implementation `b9ca171`; the review loop
-  ran three rounds — round 1 found the hit-test coordinate-space
-  defect that deadened the right column and top row, the missing
-  strip reserves in both thickness writers, and the resize-path
-  equality gap; round 2 the unrecovered over-committed opposite
-  column, a false doc claim, and the self-test's live-mouse exposure;
-  round 3 approved with no findings on the same tree. Fixes:
-  `9d8b134`, `7789eb1`. The self-test gained PH14–PH19, the EQ row
-  arm, the canonical-geometry pin, and the mouse guard). Phase B's
-  UI-test stage — the checklist mirrors below — is next.
+- **Phase B (rows) is implemented, self-test-verified, approved by all
+  three reviewers, and its UI-test stage passed** (implementation
+  `b9ca171`; the review loop ran three rounds — round 1 found the
+  hit-test coordinate-space defect that deadened the right column and
+  top row, the missing strip reserves in both thickness writers, and
+  the resize-path equality gap; round 2 the unrecovered over-committed
+  opposite column, a false doc claim, and the self-test's live-mouse
+  exposure; round 3 approved with no findings on the same tree. Fixes:
+  `9d8b134`, `7789eb1`; closure `6e30ee5`. The self-test gained
+  PH14–PH19, the EQ row arm, the canonical-geometry pin, and the
+  mouse guard). **The UI-test pass — the checklist mirrors (row dock
+  frame stability; stacking, handles, scrolling, and the no-collapse
+  rule in rows; drop discipline; the new region keys via launch
+  arguments; the narrowed-window refit and the window-close teardown;
+  the cross-axis refit with the end-variant handover; the masking
+  hit-test probe) — ran to completion with every step passing and zero
+  autolayout conflict lines from the test instances** (the run record
+  is the section "Phase B UI-test results" below).
 - **Phase A (axis refactor, no behavior change) is implemented,
   self-test-verified, and approved by all three reviewers** (commit
   `c6c25a7`; the review loop ran three rounds — round 1 found the
@@ -132,9 +139,9 @@ Still owed by Phase A per the plan: the full S0–S9 checklist re-run
    (approved round 3, closure `b5195f7`).
 2. ~~The automated UI test stage (the S0–S9 checklist below)~~ —
    done (all steps passed; see "S0–S9 run results").
-3. Phase B (rows) per plan section 5 — ~~implement, run the
-   three-reviewer loop~~ done (approved round 3 at `7789eb1`); its
-   own UI-test pass (the mirrors below) is next.
+3. ~~Phase B (rows): implement, review loop, UI-test pass~~ — done
+   (approved round 3 at `7789eb1`; the UI-test mirrors passed — see
+   "Phase B UI-test results").
 4. Phases C (carving order), D (the rail), E (README/API/HANDOFF).
 
 ## The S0–S9 checklist (the base suite; phase mirrors extend it)
@@ -335,6 +342,54 @@ click did not register once (AXPress worked); one marginal 20 pt
 boundary drag mis-docked where long drags dock (boundary probes
 need ≥40 pt approaches); after toggling the Tab Dock off, AX kept
 two stale duplicate window entries.
+
+## Phase B UI-test results (the mirrors; all passed)
+
+Run against `7789eb1`'s tree, agent-driven synthetic input, zero
+"Unable to simultaneously satisfy constraints" lines from the test
+instances across the whole run.
+
+- **Row dock, frame stability** (S1 mirror): dock by header drag;
+  the band hugs its side's content edge exactly, full width; the
+  window frame never moved.
+- **Stacking, handles, scrolling** (S2/S3 mirrors, no collapse
+  steps): the drop's x-position sets the slot (before/after the
+  hovered member's midline); seam grips between members; the
+  trailing handle after the last member; the row divider drags both
+  ways (the band grew and shrank back); no chevron on row-docked
+  palettes, chevron present on column-docked ones.
+- **Drop discipline** (S6 mirror): a tear-out releases outside → the
+  palette floats and the row compacts; a hover through the content
+  (dwell inside stripe territory) never docks — only an in-stripe
+  release docks; a deep-stripe re-dock restores the exact order.
+- **The new region keys** (S7 mirror, cold relaunch with
+  `-DockingTopEnabled NO -DockingBottomLandingWidth 300`; window
+  grown so the 300 stripe escapes the per-axis cap): a drop in the
+  top's territory between the side stripes refuses (no band, the
+  palette stays floating); a bottom drop at depth 250 — beyond the
+  220 default — docks (the key took effect); the enabled sides dock
+  while one is disabled.
+- **Narrowed window and close** (S8 mirror): an edge drag narrows the
+  window exactly by the drag; the row's member clamps at its floor
+  with masked overflow; the window close (AXPress) tears away and
+  hides every docked palette; the frame restores bit-exact across
+  relaunches.
+- **Cross-axis refit**: a column docked beside a row flips the row's
+  near end flush→inset; the seam grip widens a row member; widening
+  the column by its divider makes the row's member give width back
+  (the floored trailing member holds, the member with giveable width
+  gives) and the trailing handle stays reachable.
+- **Masking hit-test probe**: with a row member at its floor
+  overflowing its extent over a column band, a click on the column
+  palette's close button — inside the clipped member's extended
+  frame — closes the column's palette: the column receives the
+  click, the clipped member does not.
+
+Input techniques beyond Phase A's: the top-left/appkit conversion
+(AppKit_y = 1206 − screen_y; cliclick and AX speak top-left, the app
+speaks AppKit); the tear-out leaves the palette centered on the
+release point; the row divider's 8 pt strip sits on the content side
+of the row's inner edge.
 
 ## Repository state
 
