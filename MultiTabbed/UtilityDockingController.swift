@@ -40,10 +40,50 @@ extension NSWindow {
 
 /// Creates the utility windows, runs their drag sessions, and manages
 /// docking containers for the document windows.
+///
+/// The integration sequence, in order:
+///
+/// 1. Set `documentWindows` — the closure the controller asks for the
+///    host windows (stripe measurement, container installation, the
+///    tab-bar and status-bar rides all key off it). Set it before the
+///    first dock; it is read live, so a later-opened window simply
+///    appears.
+/// 2. Create the palettes — `document(kind:)` per utility, then
+///    `showAllInitially()` or `toggle(kind:)` to surface them as
+///    floating panels.
+/// 3. The interactive path is pre-wired: `document(kind:)` connects
+///    the document's `requestDrag` (fired by the palette header's
+///    mouse-down) to the controller's drag session, which does the
+///    rest (stripe highlighting, the live gap preview, the drop).
+///    A programmatic dock needs no drag:
+///    `dock(_:inWindow:side:at:)` (its doc carries the five-step
+///    protocol) and `tearAway(_:)` are the full API. To add your own
+///    utility, extend `UtilityKind` (its title and content titles)
+///    — the palette machinery is kind-driven and needs nothing
+///    else.
+/// 4. Set the global knobs any time — `setRegion`, the
+///    `setCarvingOrder`, `setDividerBore`, `setDividerStyle`,
+///    `setDividerSpacing`, `setDividerLineWidth`,
+///    `setDividerHandlesVisible`. Each stores immediately and hands
+///    itself to every installed container, and a fresh container
+///    inherits the stored values at install — so launch-time setup
+///    before any window exists is as valid as a later flip. The
+///    status bar is per window: `setStatusBarVisible(_:in:)`, its
+///    text from `dockingSummary(in:)`.
+///
+/// The controller owns its containers; their knobs are the same
+/// setters routed. Write a container's own properties only for a
+/// container you built outside the controller.
 @MainActor
 final class UtilityDockingController {
 
     private(set) var documents: [UtilityKind: UtilityDocument] = [:]
+    /// The host windows the controller may dock into — read live for
+    /// the stripe measurement and the container installation (and the
+    /// tab-bar and status-bar rides), so set it before the first dock;
+    /// a window opened later simply appears. Every docking question
+    /// ("does a stripe fit this window?", "which window is under the
+    /// cursor?") goes through this closure.
     var documentWindows: () -> [NSWindow] = { [] }
 
     /// One side's docking configuration. `isEnabled` governs docking on
