@@ -7,6 +7,14 @@
 //  resize dividers, the landing-zone highlight, and the event helper
 //  the manual drag loops share.
 //
+//  The layout is axis-parameterized (DockOrientation, next to DockSide in
+//  UtilityDockingDocument.swift): a side's palettes chain along its
+//  length axis and fill its thickness axis, and every budget reads
+//  either the side view's own extent (event contexts) or constant
+//  arithmetic over the container's fresh bounds (layout passes) —
+//  never a stale subview frame. Columns are the vertical case; rows
+//  (top/bottom sides) plug into the same descriptors.
+//
 //  Two invariants hold everywhere in this file:
 //
 //  1. Nothing may ever demand a change of the document window's
@@ -42,6 +50,150 @@ func eventMouseLocation(_ event: NSEvent) -> NSPoint {
     else { return NSEvent.mouseLocation }
     let cg = cgEvent.location
     return NSPoint(x: cg.x, y: mainScreen.frame.maxY - cg.y)
+}
+
+// MARK: - Axis descriptors
+
+/// The axis-driven pieces of the layout: the extents a budget reads,
+/// the pins a chain builds, the attribute a stacking pin carries, and
+/// the member constants the refit and the seam drags move. Each helper
+/// picks per axis; the arithmetic around the picked values is the
+/// same for columns and rows.
+///
+/// The horizontal arms land with the row phase of the four-side plan:
+/// until a row side exists they are unreachable, and they trap rather
+/// than guess geometry nothing can exercise yet.
+@MainActor
+extension DockOrientation {
+
+    /// The view's extent along the length axis: a column's height, a
+    /// row's width. Every event-context length budget reads the side
+    /// view's own extent through this (never the container's bounds —
+    /// they coincide only while the side spans the container, and
+    /// perpendicular bands break that).
+    func length(of view: NSView) -> CGFloat {
+        switch self {
+        case .vertical: view.bounds.height
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// The view's extent along the thickness axis: a column's width, a
+    /// row's height. Thickness caps read the container's extent
+    /// through this — never the side's own solved extent (clamping
+    /// against your own extent is not idempotent: a second pass would
+    /// clamp the clamp).
+    func thickness(of view: NSView) -> CGFloat {
+        switch self {
+        case .vertical: view.bounds.width
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// The chain pin stacking a palette directly after its
+    /// predecessor along the length axis.
+    func chainPin(stacking view: NSView, after previous: NSView) -> NSLayoutConstraint {
+        switch self {
+        case .vertical: view.topAnchor.constraint(equalTo: previous.bottomAnchor)
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// The pin anchoring a side's first palette to the length axis's
+    /// start edge — the column's top, a row's leading edge.
+    func firstPin(of view: NSView, in side: NSView) -> NSLayoutConstraint {
+        switch self {
+        case .vertical: view.topAnchor.constraint(equalTo: side.topAnchor)
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// The pair of pins filling the side's thickness with a palette.
+    func thicknessPins(of view: NSView, filling side: NSView) -> [NSLayoutConstraint] {
+        switch self {
+        case .vertical: [
+            view.leadingAnchor.constraint(equalTo: side.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: side.trailingAnchor),
+        ]
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// A divider's pins: centered on the boundary below the given
+    /// palette along the length axis, spanning the side's thickness,
+    /// with its own extent on the length axis.
+    func dividerPins(of divider: PaletteDividerView, below palette: NSView, in side: NSView) -> [NSLayoutConstraint] {
+        switch self {
+        case .vertical: [
+            divider.topAnchor.constraint(
+                equalTo: palette.bottomAnchor, constant: -PaletteDividerView.dividerHeight / 2),
+            divider.leadingAnchor.constraint(equalTo: side.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: side.trailingAnchor),
+            divider.heightAnchor.constraint(equalToConstant: PaletteDividerView.dividerHeight),
+        ]
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// The attribute a chain's stacking pin carries — the matcher
+    /// `DockingContainerView.insertionPin` uses to find a member's
+    /// pin, or the trailing handle's, in the rebuilt chain.
+    var lengthAttribute: NSLayoutConstraint.Attribute {
+        switch self {
+        case .vertical: .top
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// Whether a drop point sits before a palette's length-axis
+    /// midline: above it in a column (screen Y grows upward), before
+    /// it in a row. The midlines the caller reads are live.
+    func dropPoint(_ point: NSPoint, precedesMidlineOf frame: NSRect) -> Bool {
+        switch self {
+        case .vertical: point.y > frame.midY
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// A member's minimum along the length axis: the refit and the
+    /// seam drags never squeeze a palette below it. A collapsed
+    /// palette's minimum is its header extent on either axis.
+    func memberMinimum(of document: UtilityDocument) -> CGFloat {
+        switch self {
+        case .vertical:
+            document.isCollapsed
+                ? document.panelView.headerExtent
+                : PaletteDividerView.minimumPaletteHeight
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// The side's thickness floor: a column is never squeezed below
+    /// its widest palette's shaped width, because width cannot scroll
+    /// and content would clip. A row's shared height floors at the
+    /// sliver height instead (the plan's deliberate asymmetry).
+    func thicknessMinimum(of documents: [UtilityDocument]) -> CGFloat {
+        switch self {
+        case .vertical: max(documents.map(\.currentWidth).max() ?? 0, 120)
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    /// A member's live, owned length constant: the constraint the
+    /// chain, the refit, and the seam drags read and write.
+    func lengthConstant(of panel: UtilityPanelView) -> CGFloat {
+        switch self {
+        case .vertical: panel.heightConstant
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
+
+    func setLengthConstant(_ value: CGFloat, of panel: UtilityPanelView) {
+        switch self {
+        case .vertical: panel.heightConstant = value
+        case .horizontal: preconditionFailure("Rows land with the row phase")
+        }
+    }
 }
 
 // MARK: - Zone highlight
@@ -494,24 +646,77 @@ final class DockingContainerView: NSView {
         preconditionFailure("DockingContainerView is created in code only")
     }
 
-    var isEmpty: Bool { leftDocuments.isEmpty && rightDocuments.isEmpty }
+    var isEmpty: Bool {
+        DockSide.allCases.allSatisfy { documents(for: $0).isEmpty }
+    }
 
     /// A window resize re-clamps the column width constants: they are
     /// required, and stale wide constants on a shrunken window would
     /// conflict — the window-collapse class. The palette heights are
     /// refitted for the same reason: a shorter window must pull the
-    /// columns' bottoms back inside the viewport. Constants only, and
-    /// resize contexts are event-driven. Empty sides are skipped —
-    /// their zero width belongs to updateColumnVisibility, and a
-    /// re-clamp would resurrect a hidden 120 pt column that steals
-    /// the content's space.
+    /// columns' bottoms back inside the viewport. Empty sides are
+    /// skipped — their zero width belongs to updateColumnVisibility,
+    /// and a re-clamp would resurrect a hidden 120 pt column that
+    /// steals the content's space.
+    ///
+    /// Two sweeps, every thickness re-clamp before every length refit:
+    /// a side's derived length budget consumes the perpendicular
+    /// bands' thickness constants, which this same pass re-clamps, so
+    /// once the four-side carving adds those bands the write order
+    /// matters. And inside a layout pass no subview frame is fresh —
+    /// the container's own bounds are the one valid extent — so the
+    /// refit's budget is the constant arithmetic of
+    /// constantDerivedSideLength, never a solved side extent.
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         super.resizeSubviews(withOldSize: oldSize)
         for side in DockSide.allCases where !documents(for: side).isEmpty {
             setColumnWidth(columnWidth(for: side), for: side)
-            fitColumn(for: side, excluding: nil)
+        }
+        for side in DockSide.allCases where !documents(for: side).isEmpty {
+            fitColumn(for: side, excluding: nil,
+                      budget: constantDerivedSideLength(for: side) - PaletteDividerView.dividerHeight)
         }
     }
+
+    /// The side's length extent as constant arithmetic — the only
+    /// budget source valid inside a layout pass, where every subview
+    /// frame is stale and the container's own bounds are the one fresh
+    /// extent: the container's extent along the side's length axis,
+    /// minus the thickness constants of the perpendicular bands the
+    /// carving places beside it, minus the divider grab strip at each
+    /// end whose adjacent perpendicular side is non-empty (a hidden
+    /// divider protects nothing; its end stays flush). While only
+    /// left and right can be docked both terms are zero and the
+    /// result is the container's own extent — the equality the
+    /// resize path's check logs side by side with the solved extent.
+    private func constantDerivedSideLength(for side: DockSide) -> CGFloat {
+        let containerExtent = side.orientation.length(of: self)
+        // The row phase subtracts the perpendicular sides' thickness
+        // constants here, and the hitWidth inset at each end whose
+        // adjacent perpendicular side is non-empty.
+        let perpendicularThickness: CGFloat = 0
+        let endInsets: CGFloat = 0
+        return containerExtent - perpendicularThickness - endInsets
+    }
+
+    #if DEBUG
+    /// The resize path's acceptance check: the constant-derived length
+    /// budget beside the side view's solved extent — the source the
+    /// event-context budgets read. They must match: with no
+    /// perpendicular bands docked the constant arithmetic is the
+    /// container's extent, which the structural pins hand to the side
+    /// view exactly. The self-test logs this after each resize phase.
+    func resizePathEqualityDescription() -> String {
+        DockSide.allCases
+            .filter { !documents(for: $0).isEmpty }
+            .map { side in
+                let derived = constantDerivedSideLength(for: side)
+                let solved = side.orientation.length(of: column(for: side))
+                return "\(side):derived=\(derived) solved=\(solved) match=\(derived == solved)"
+            }
+            .joined(separator: " ")
+    }
+    #endif
 
     /// Deactivates every constraint this container installed. The
     /// controller calls this before discarding the container: the
@@ -529,7 +734,11 @@ final class DockingContainerView: NSView {
 
     func insert(_ document: UtilityDocument, inColumn side: DockSide, at index: Int) {
         remove(document)
-        var documents = side == .left ? leftDocuments : rightDocuments
+        var documents: [UtilityDocument]
+        switch side {
+        case .left: documents = leftDocuments
+        case .right: documents = rightDocuments
+        }
         documents.insert(document, at: min(max(index, 0), documents.count))
         switch side {
         case .left: leftDocuments = documents
@@ -551,6 +760,15 @@ final class DockingContainerView: NSView {
         // palette pinned into a zero-width column.
         growColumn(for: side, toFit: document)
         rebuildChain(for: side)
+        // The refit's budget reads the side view's own extent, and the
+        // chain pins activated a moment ago have not been solved yet —
+        // on a container whose first palette this is, the column's
+        // frame is still zero, and a budget read now would squeeze the
+        // palettes already docked (back-to-back docks, no runloop turn
+        // between). Force one pass — the plan's discipline for any
+        // refit that follows structural change — so the budget reads
+        // the solved extent the event-context rule assumes.
+        layoutSubtreeIfNeeded()
         fitColumn(for: side, excluding: document)
         updateColumnVisibility()
     }
@@ -567,8 +785,10 @@ final class DockingContainerView: NSView {
     }
 
     private func membership(of document: UtilityDocument) -> DockSide? {
-        if leftDocuments.contains(where: { $0 === document }) { return .left }
-        if rightDocuments.contains(where: { $0 === document }) { return .right }
+        for side in DockSide.allCases
+        where documents(for: side).contains(where: { $0 === document }) {
+            return side
+        }
         return nil
     }
 
@@ -584,8 +804,9 @@ final class DockingContainerView: NSView {
     /// are stable. Resting midlines would instead leapfrog the palette
     /// the cursor is actually hovering.
     func insertionIndex(at screenPoint: NSPoint, in side: DockSide) -> Int {
+        let axis = side.orientation
         for (index, document) in documents(for: side).enumerated() {
-            if screenPoint.y > screenFrame(of: document.panelView).midY {
+            if axis.dropPoint(screenPoint, precedesMidlineOf: screenFrame(of: document.panelView)) {
                 return index
             }
         }
@@ -637,15 +858,16 @@ final class DockingContainerView: NSView {
     /// bottom handle's pin for the end slot.
     private func insertionPin(at index: Int, in side: DockSide) -> NSLayoutConstraint? {
         let docs = documents(for: side)
+        let lengthAttribute = side.orientation.lengthAttribute
         if index < docs.count {
             let panel = docs[index].panelView
             return chain(for: side).first {
-                ($0.firstItem as? NSView) === panel && $0.firstAttribute == .top
+                ($0.firstItem as? NSView) === panel && $0.firstAttribute == lengthAttribute
             }
         }
         guard let handle = dividers(for: side).last else { return nil }
         return chain(for: side).first {
-            ($0.firstItem as? NSView) === handle && $0.firstAttribute == .top
+            ($0.firstItem as? NSView) === handle && $0.firstAttribute == lengthAttribute
         }
     }
 
@@ -657,7 +879,10 @@ final class DockingContainerView: NSView {
     // MARK: Column widths
 
     func columnWidth(for side: DockSide) -> CGFloat {
-        side == .left ? leftWidthConstraint.constant : rightWidthConstraint.constant
+        switch side {
+        case .left: leftWidthConstraint.constant
+        case .right: rightWidthConstraint.constant
+        }
     }
 
     /// Divider drag: sets a column's width directly. A column is never
@@ -666,10 +891,11 @@ final class DockingContainerView: NSView {
     /// own when the window has room — and the column never demands
     /// more than the window holds.
     func setColumnWidth(_ width: CGFloat, for side: DockSide) {
+        let axis = side.orientation
         let documents = self.documents(for: side)
-        let minimum = max(documents.map(\.currentWidth).max() ?? 0, 120)
-        let otherWidth = columnWidth(for: side == .left ? .right : .left)
-        let total = max(bounds.width - otherWidth, 0)
+        let minimum = axis.thicknessMinimum(of: documents)
+        let otherWidth = columnWidth(for: DockSide.opposite(of: side))
+        let total = max(axis.thickness(of: self) - otherWidth, 0)
         let available = min(max(total - Self.minimumMainWidth, minimum), total)
         let clamped = min(max(width, minimum), available)
         widthConstraint(for: side).constant = clamped
@@ -688,6 +914,7 @@ final class DockingContainerView: NSView {
         dividers(for: side).forEach { $0.removeFromSuperview() }
         setDividers([], for: side)
 
+        let axis = side.orientation
         let column = self.column(for: side)
         let documents = self.documents(for: side)
         var pins: [NSLayoutConstraint] = []
@@ -697,17 +924,16 @@ final class DockingContainerView: NSView {
         for document in documents {
             let panel = document.panelView
             if let previous {
-                pins.append(panel.topAnchor.constraint(equalTo: previous.panelView.bottomAnchor))
+                pins.append(axis.chainPin(stacking: panel, after: previous.panelView))
 
                 let divider = PaletteDividerView(above: previous, below: document)
                 column.addSubview(divider)
                 dividers.append(divider)
-                pins.append(contentsOf: dividerPins(of: divider, below: previous.panelView, in: column))
+                pins.append(contentsOf: axis.dividerPins(of: divider, below: previous.panelView, in: column))
             } else {
-                pins.append(panel.topAnchor.constraint(equalTo: column.topAnchor))
+                pins.append(axis.firstPin(of: panel, in: column))
             }
-            pins.append(panel.leadingAnchor.constraint(equalTo: column.leadingAnchor))
-            pins.append(panel.trailingAnchor.constraint(equalTo: column.trailingAnchor))
+            pins.append(contentsOf: axis.thicknessPins(of: panel, filling: column))
             previous = document
         }
 
@@ -716,22 +942,12 @@ final class DockingContainerView: NSView {
             let handle = PaletteDividerView(above: last, below: nil)
             column.addSubview(handle)
             dividers.append(handle)
-            pins.append(contentsOf: dividerPins(of: handle, below: last.panelView, in: column))
+            pins.append(contentsOf: axis.dividerPins(of: handle, below: last.panelView, in: column))
         }
 
         NSLayoutConstraint.activate(pins)
         setChain(pins, for: side)
         setDividers(dividers, for: side)
-    }
-
-    /// A divider centered on the boundary below the given palette.
-    private func dividerPins(of divider: PaletteDividerView, below palette: UtilityPanelView, in column: PaletteColumnView) -> [NSLayoutConstraint] {
-        [
-            divider.topAnchor.constraint(equalTo: palette.bottomAnchor, constant: -PaletteDividerView.dividerHeight / 2),
-            divider.leadingAnchor.constraint(equalTo: column.leadingAnchor),
-            divider.trailingAnchor.constraint(equalTo: column.trailingAnchor),
-            divider.heightAnchor.constraint(equalToConstant: PaletteDividerView.dividerHeight),
-        ]
     }
 
     /// Refits a column's palette heights after one of them changed
@@ -744,13 +960,25 @@ final class DockingContainerView: NSView {
     /// to give. When even the minimums overflow, the chain keeps its
     /// heights — the bottom stays past the viewport, the extreme case
     /// where nothing is left to give.
+    ///
+    /// The budget comes from the caller's context. Event contexts —
+    /// every caller of this entry — read the side view's own solved
+    /// extent, the length source that stays correct once
+    /// perpendicular bands can shorten a side; the resize path passes
+    /// its constant-derived budget instead (see resizeSubviews),
+    /// because inside a layout pass no subview frame is fresh.
     func fitColumn(for side: DockSide, excluding anchor: UtilityDocument?) {
+        let budget = side.orientation.length(of: column(for: side)) - PaletteDividerView.dividerHeight
+        fitColumn(for: side, excluding: anchor, budget: budget)
+    }
+
+    private func fitColumn(for side: DockSide, excluding anchor: UtilityDocument?, budget: CGFloat) {
+        let axis = side.orientation
         let documents = self.documents(for: side)
         guard !documents.isEmpty else { return }
-        // The budget the bottom handle's drag honors too: the
-        // column's height less the handle's own extent.
-        let budget = bounds.height - PaletteDividerView.dividerHeight
-        var excess = documents.reduce(CGFloat(0)) { $0 + $1.panelView.heightConstant } - budget
+        var excess = documents.reduce(CGFloat(0)) {
+            $0 + axis.lengthConstant(of: $1.panelView)
+        } - budget
         guard excess > 0 else { return }
 
         // Candidates: every palette except the anchor; a window
@@ -769,12 +997,11 @@ final class DockingContainerView: NSView {
             guard excess > 0 else { break }
             guard index != excludedIndex else { continue }
             let document = documents[index]
-            let minimum = document.isCollapsed
-                ? document.panelView.headerExtent
-                : PaletteDividerView.minimumPaletteHeight
-            let take = min(max(document.panelView.heightConstant - minimum, 0), excess)
+            let minimum = axis.memberMinimum(of: document)
+            let constant = axis.lengthConstant(of: document.panelView)
+            let take = min(max(constant - minimum, 0), excess)
             guard take > 0 else { continue }
-            document.panelView.heightConstant -= take
+            axis.setLengthConstant(constant - take, of: document.panelView)
             excess -= take
         }
     }
@@ -791,9 +1018,12 @@ final class DockingContainerView: NSView {
         guard let side = membership(of: anchor),
               let index = documents(for: side).firstIndex(where: { $0 === anchor })
         else { return [:] }
-        var heights: [UtilityDocument: CGFloat] = [anchor: anchor.panelView.heightConstant]
+        let axis = side.orientation
+        var heights: [UtilityDocument: CGFloat] = [
+            anchor: axis.lengthConstant(of: anchor.panelView)
+        ]
         for document in documents(for: side)[(index + 1)...] {
-            heights[document] = document.panelView.heightConstant
+            heights[document] = axis.lengthConstant(of: document.panelView)
         }
         return heights
     }
@@ -817,19 +1047,22 @@ final class DockingContainerView: NSView {
             assertionFailure("applySeamDrag anchor is not docked in this column")
             return
         }
+        let axis = side.orientation
         let minimum = PaletteDividerView.minimumPaletteHeight
-        let budget = bounds.height - PaletteDividerView.dividerHeight
+        // The budget the side's own extent sets: the column's height
+        // less the trailing handle's own extent — the window's content
+        // floor while the side spans the container, and the side's
+        // true floor once perpendicular bands can shorten it.
+        let budget = axis.length(of: column(for: side)) - PaletteDividerView.dividerHeight
         let documents = self.documents(for: side)
         let below = documents[(anchorIndex + 1)...]
         let aboveExtent = documents[..<anchorIndex].reduce(CGFloat(0)) {
-            $0 + $1.panelView.heightConstant
+            $0 + axis.lengthConstant(of: $1.panelView)
         }
 
         var belowMinimums: CGFloat = 0
         for document in below {
-            belowMinimums += document.isCollapsed
-                ? document.panelView.headerExtent
-                : minimum
+            belowMinimums += axis.memberMinimum(of: document)
         }
         let maximum = max(budget - aboveExtent - belowMinimums, minimum)
         // The clamp is growth-only and anchored to the gesture's
@@ -837,65 +1070,94 @@ final class DockingContainerView: NSView {
         // below the anchor's start height, and the drag must not
         // snap the held palette down to it — growth pins at the
         // start height and the refit keeps absorbing what it can.
-        let cap = max(maximum, startHeights[anchor] ?? anchor.panelView.heightConstant)
-        anchor.panelView.heightConstant = min(max(height, minimum), cap)
+        let cap = max(maximum, startHeights[anchor] ?? axis.lengthConstant(of: anchor.panelView))
+        axis.setLengthConstant(min(max(height, minimum), cap), of: anchor.panelView)
 
         for document in below {
-            document.panelView.heightConstant = startHeights[document] ?? document.panelView.heightConstant
+            axis.setLengthConstant(
+                startHeights[document] ?? axis.lengthConstant(of: document.panelView),
+                of: document.panelView)
         }
         fitColumn(for: side, excluding: anchor)
     }
 
     private func growColumn(for side: DockSide, toFit document: UtilityDocument) {
+        let axis = side.orientation
         let constraint = widthConstraint(for: side)
         let desired = max(constraint.constant, document.currentWidth)
         // Invariant 1: a column never demands more than the window
         // holds. An over-widened palette squeezes into the available
         // space instead of forcing an unsatisfiable solve — the
         // window-collapse class.
-        let other = columnWidth(for: side == .left ? .right : .left)
-        constraint.constant = min(desired, max(bounds.width - other, 0))
+        let other = columnWidth(for: DockSide.opposite(of: side))
+        constraint.constant = min(desired, max(axis.thickness(of: self) - other, 0))
     }
 
     private func updateColumnVisibility() {
-        let leftEmpty = leftDocuments.isEmpty
-        let rightEmpty = rightDocuments.isEmpty
-        leftColumn.isHidden = leftEmpty
-        rightColumn.isHidden = rightEmpty
-        leftDivider.isHidden = leftEmpty
-        rightDivider.isHidden = rightEmpty
-        // An emptied column takes no space; the content fills it.
-        if leftEmpty { leftWidthConstraint.constant = 0 }
-        if rightEmpty { rightWidthConstraint.constant = 0 }
+        for side in DockSide.allCases {
+            let empty = documents(for: side).isEmpty
+            column(for: side).isHidden = empty
+            columnDivider(for: side).isHidden = empty
+            // An emptied column takes no space; the content fills it.
+            if empty { widthConstraint(for: side).constant = 0 }
+        }
     }
 
     // MARK: Accessors
 
     private func documents(for side: DockSide) -> [UtilityDocument] {
-        side == .left ? leftDocuments : rightDocuments
+        switch side {
+        case .left: leftDocuments
+        case .right: rightDocuments
+        }
     }
 
     private func column(for side: DockSide) -> PaletteColumnView {
-        side == .left ? leftColumn : rightColumn
+        switch side {
+        case .left: leftColumn
+        case .right: rightColumn
+        }
+    }
+
+    private func columnDivider(for side: DockSide) -> ColumnDividerView {
+        switch side {
+        case .left: leftDivider
+        case .right: rightDivider
+        }
     }
 
     private func widthConstraint(for side: DockSide) -> NSLayoutConstraint {
-        side == .left ? leftWidthConstraint : rightWidthConstraint
+        switch side {
+        case .left: leftWidthConstraint
+        case .right: rightWidthConstraint
+        }
     }
 
     private func chain(for side: DockSide) -> [NSLayoutConstraint] {
-        side == .left ? leftChain : rightChain
+        switch side {
+        case .left: leftChain
+        case .right: rightChain
+        }
     }
 
     private func setChain(_ chain: [NSLayoutConstraint], for side: DockSide) {
-        if side == .left { leftChain = chain } else { rightChain = chain }
+        switch side {
+        case .left: leftChain = chain
+        case .right: rightChain = chain
+        }
     }
 
     private func dividers(for side: DockSide) -> [PaletteDividerView] {
-        side == .left ? leftDividers : rightDividers
+        switch side {
+        case .left: leftDividers
+        case .right: rightDividers
+        }
     }
 
     private func setDividers(_ dividers: [PaletteDividerView], for side: DockSide) {
-        if side == .left { leftDividers = dividers } else { rightDividers = dividers }
+        switch side {
+        case .left: leftDividers = dividers
+        case .right: rightDividers = dividers
+        }
     }
 }

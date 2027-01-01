@@ -237,12 +237,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.setContentSize(NSSize(width: window.frame.width, height: 100))
         window.contentView?.layoutSubtreeIfNeeded()
         log("SELFTEST PH3 short \(heights()) chainBottom=\(chainBottom()) colH=\(container.bounds.height) overflow=\(chainBottom() - container.bounds.height)")
+        // The resize path's acceptance check: the constant-derived
+        // budget beside the solved side extent (they must match).
+        log("SELFTEST EQ PH3 \(container.resizePathEqualityDescription())")
 
         // The window recovers; the palettes keep their squeezed
         // heights (no restore) and the chain is back inside.
         window.setContentSize(NSSize(width: window.frame.width, height: contentHeight0))
         window.contentView?.layoutSubtreeIfNeeded()
         log("SELFTEST PH4 restored \(heights()) chainBottom=\(chainBottom()) colH=\(container.bounds.height)")
+        log("SELFTEST EQ PH4 \(container.resizePathEqualityDescription())")
 
         // A tear-out and a redock run the title-pin handover in the
         // undock direction too (the pins flip while the palette is
@@ -279,6 +283,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.setContentSize(NSSize(width: window.frame.width, height: contentHeight0))
         window.contentView?.layoutSubtreeIfNeeded()
         log("SELFTEST PH9 restored \(heights()) chainBottom=\(chainBottom()) colH=\(container.bounds.height)")
+        log("SELFTEST EQ PH9 \(container.resizePathEqualityDescription())")
 
         // The middle-seam regression (round 6): a seam with palettes
         // above it never touches them — the growth clamps at the
@@ -303,6 +308,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.setContentSize(NSSize(width: window.frame.width, height: contentHeight0))
         window.contentView?.layoutSubtreeIfNeeded()
         log("SELFTEST PH12 restored \(heights()) chainBottom=\(chainBottom()) colH=\(container.bounds.height)")
+        log("SELFTEST EQ PH12 \(container.resizePathEqualityDescription())")
 
         // The live insertion gap (the "make way" reorder preview):
         // opening the slot at an index pushes that palette and the
@@ -331,6 +337,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView?.layoutSubtreeIfNeeded()
         let closedTops = [snippets, inspector, toolbox].map { $0.panelView.frame.minY }
         log("SELFTEST PH13c closed tops=\(closedTops) restored=\(closedTops == restingTops)")
+
+        // The back-to-back dock probe: rapid-fire docks on a fresh
+        // container — no layout pass between them — must not squeeze
+        // the palettes already docked. The insert path forces one
+        // layout before its refit, so every dock budgets against the
+        // solved column even on a container whose first palette just
+        // landed. Tear everything out (the container disposes when
+        // the last palette leaves), dock all three in one breath, and
+        // check the heights: the earlier palettes give back only what
+        // the newcomers' growth demands — never the 44 pt floor.
+        utilityDocking.tearAway(snippets)
+        utilityDocking.tearAway(inspector)
+        utilityDocking.tearAway(toolbox)
+        utilityDocking.dock(snippets, inWindow: window, side: .right, at: 0)
+        utilityDocking.dock(inspector, inWindow: window, side: .right, at: 1)
+        utilityDocking.dock(toolbox, inWindow: window, side: .right, at: 2)
+        window.contentView?.layoutSubtreeIfNeeded()
+        if let freshContainer = window.contentView as? DockingContainerView {
+            log("SELFTEST PH13d backToBack \(heights()) chainBottom=\(chainBottom()) colH=\(freshContainer.bounds.height) fits=\(chainBottom() <= freshContainer.bounds.height)")
+        }
 
         log("SELFTEST frameBefore=\(frameAtStart) frameAfter=\(window.frame)")
         log("SELFTEST DONE")

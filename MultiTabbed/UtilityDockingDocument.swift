@@ -18,6 +18,41 @@ import AppKit
 /// The side of a document window a utility is docked on.
 enum DockSide: CaseIterable {
     case left, right
+
+    /// The side's orientation: the axis its docked palettes stack
+    /// along. Columns (left/right) stack top-down; rows (top/bottom,
+    /// a later phase) stack side by side. Every layout function reads
+    /// its lengths and thicknesses through this descriptor (see
+    /// `DockOrientation`) so both orientations share one arithmetic.
+    var orientation: DockOrientation {
+        switch self {
+        case .left, .right: .vertical
+        }
+    }
+
+    /// The side across the same axis — a thickness write on one side
+    /// caps against its neighbor's extent. A switch on purpose: a
+    /// "the other side" ternary silently misroutes once the top and
+    /// bottom sides join the enum, while this lookup fails to compile
+    /// until every case is answered.
+    static func opposite(of side: DockSide) -> DockSide {
+        switch side {
+        case .left: .right
+        case .right: .left
+        }
+    }
+}
+
+/// The orientation of a docked side. A side's palettes chain along
+/// its *length* axis — top-down in a column, leading-to-trailing in
+/// a row — and fill its *thickness* axis, the side's own extent
+/// across the window: a column's width, a row's height. The
+/// descriptor's only business is picking the right anchors, extents,
+/// and member constants for an axis; the stacking, refit, and clamp
+/// arithmetic around them is axis-blind (the four-side plan's D1).
+enum DockOrientation {
+    case vertical
+    case horizontal
 }
 
 // MARK: - Utility kind
