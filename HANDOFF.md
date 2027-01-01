@@ -483,6 +483,70 @@ controller's deferral with `applyCarvingOrderNow()` closing gaps on
 every container, install-time policy inheritance, the launch key, the
 menu driver, the PH20 arm with the DEBUG seam).
 
+## Phase D3a — the dividers' final look (landed; approved and verified)
+
+Implementation: the five-file diff against `1dbb8ce` (Swift commit
+`a21f20c`; the Rust port at `MultiTabbed-rs` commit `c432ffd`,
+HEAD `19cda04`). Band dividers are double rules straddling the band
+edge: strips of `hitWidth + 1` reach 1 pt into the band so the
+band-side hairline fuses with the palettes' own border row; the bore
+channel between the hairlines is API (`dividerBoreColor`/
+`dividerBoreWidth` on the container, `setDividerBore` on the
+controller with install inheritance, launch keys
+`DockingDividerBoreColor` — r,g,b in 0...1 or hex RRGGBB — and
+`DockingDividerBoreWidth`); the second hairline sits at
+`1 + boreWidth` on the content side. Zero-spacing attachment: the
+perpendicular band's end inset = band width + `dividerBoreWidth`,
+the end palette's border landing on the pair's outer hairline, with
+the band-end inset pins collected by band identity (never by
+position — the `topBottomFirst` stores interleave bands and strips)
+and updated live when the bore width changes. Junctions close as
+pipe elbows: no hairline crosses a channel, the bore fill is the
+mouth covering the perpendicular pair's second hairline, both
+hairlines stop at `1 + boreWidth` at inset ends. The seam reverts to
+the single-line design (members touch edge to edge; the divider
+draws only the grip pill) and the pills — seam and trailing — are
+governed by `dividerHandlesVisible` (View menu "Show Divider
+Handles", launch key `DockingDividerHandles`; the Rust port reads
+the literal `NO` only, per its boolean convention). The docked
+palette's scroll view runs its content to the panel edge.
+
+Review: two rounds per repo, three APPROVE verdicts each on the
+final trees. Round 1's MAJOR (both repos): the band-end inset pins
+were collected positionally — under `topBottomFirst` the divider
+strips' constant-0 end pins got rewritten and one band's pins were
+missed; fixed identity-based and verified live (a runtime
+`setDividerBore` on a `topBottomFirst` window tracks both columns).
+The Rust round 1's MAJOR: `ColumnDividerView::is_end_inset` copied
+the Swift y-predicate verbatim, but the Rust container is flipped —
+the visual top reads at `frame.min.y`; fixed with the transposed
+reads and verified by reviewer harness (span `[202, 478]` at bore 1)
+and by pixel capture (bore 4: the vertical bore's top end covers the
+below-hairline for its width, the hairlines stop at the channel
+edge, the flush end runs to the container's edge with no gap).
+
+The round's debugging lesson, for the record: the "stale render /
+blank band" that consumed hours was never a compositing bug — the
+row divider's draw used flipped-style math in a non-flipped view
+(painting the pair 8 pt off the band edge), and the session's pixel
+probes misread captures throughout; the vision-agent eyewitness was
+the trustworthy instrument (probe reads of palette content vs. what
+was actually on screen disagreed repeatedly). Trust instrument
+hierarchy going in: app-internal logs > an independent vision read >
+hand-rolled pixel probes.
+
+Verification: both suites 55 arms, 0 false, byte-identical to their
+baselines modulo the tolerated origin/PH17-order noise; bore launch
+args verified live at widths 1, 2, 4 (PH14b `minX = colW +
+boreWidth`); the handles toggle removes exactly the three pills
+(pixel-diff verified in both apps); the default and `topBottomFirst`
+junctions pixel-verified in both apps.
+
+Deferred follow-ups (advisory, from the reviewers): a
+`debugDividerFrame` self-test probe pinning divider strips' frames
+under both policies; the pre-existing `topBottomFirst` launch-arg
+fragility of the suite (identical on pristine HEAD).
+
 Review: one round, three APPROVE verdicts on the same tree
 (plan-review-mistral, plan-review-glm, plan-review-deepseek; each
 re-ran the build and the self-test independently). Folded in before
