@@ -502,11 +502,12 @@ final class PaletteColumnView: NSView {
     }
 
     /// The masking clamp for events (see the section comment): a
-    /// point outside the band's own bounds belongs to whatever
+    /// point outside the band's own frame (hitTest hands the point
+    /// over in the superview's coordinates) belongs to whatever
     /// sibling the carving put there — never to an overflowing
     /// member of this column.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard bounds.contains(point) else { return nil }
+        guard frame.contains(point) else { return nil }
         return super.hitTest(point)
     }
 }
@@ -533,11 +534,12 @@ final class PaletteRowView: NSView {
     }
 
     /// The masking clamp for events (see the section comment): a
-    /// point outside the band's own bounds belongs to whatever
+    /// point outside the band's own frame (hitTest hands the point
+    /// over in the superview's coordinates) belongs to whatever
     /// sibling the carving put there — never to an overflowing
     /// member of this row.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard bounds.contains(point) else { return nil }
+        guard frame.contains(point) else { return nil }
         return super.hitTest(point)
     }
 }
@@ -1337,15 +1339,25 @@ final class DockingContainerView: NSView {
     /// floor is the row divider's, not a content width's. The document
     /// content keeps at least a strip of its own when the window has
     /// room (200 pt between columns, 120 pt between rows) — and the
-    /// side never demands more than the window holds.
+    /// side never demands more than the window holds. When the widest
+    /// palette's floor outgrows that strip, the window-holds cap wins
+    /// (the palette overflows masked; its squeeze then syncs the
+    /// floor back down). A column's cap also reserves the rows' inset
+    /// strips — the same reserve `grow` applies — or the row's
+    /// required end pins would over-demand the container and the
+    /// engine would grow the window to fit (invariant 1).
     func setSideThickness(_ thickness: CGFloat, for side: DockSide) {
         let axis = side.orientation
         let documents = self.documents(for: side)
         let minimum = axis.thicknessMinimum(of: documents)
-        let otherThickness = sideThickness(for: DockSide.opposite(of: side))
+        let opposite = DockSide.opposite(of: side)
+        let otherThickness = sideThickness(for: opposite)
         let mainMinimum = axis == .vertical ? Self.minimumMainWidth : Self.minimumMainHeight
         let total = max(axis.thickness(of: self) - otherThickness, 0)
-        let available = min(max(total - mainMinimum, minimum), total)
+        let reservedStrips = axis == .vertical
+            ? ColumnDividerView.hitWidth * (self.documents(for: opposite).isEmpty ? 1 : 2)
+            : 0
+        let available = min(max(total - mainMinimum, minimum), max(total - reservedStrips, 0))
         let clamped = min(max(thickness, minimum), available)
         thicknessConstraint(for: side).constant = clamped
     }
@@ -1581,9 +1593,19 @@ final class DockingContainerView: NSView {
         // Invariant 1: a side never demands more than the window
         // holds. An over-sized palette squeezes into the available
         // space instead of forcing an unsatisfiable solve — the
-        // window-collapse class.
-        let other = sideThickness(for: DockSide.opposite(of: side))
-        constraint.constant = min(desired, max(axis.thickness(of: self) - other, 0))
+        // window-collapse class. The rows' ends inset past this
+        // column's grab strip — and past the opposite column's when
+        // it holds members (the handover flips the variants before
+        // this write) — so a column's cap reserves those strips: an
+        // over-wide dock would otherwise demand a negative row
+        // extent. Rows hug the container's top and bottom edges
+        // flush, so a row's own cap needs no reserve.
+        let opposite = DockSide.opposite(of: side)
+        let other = sideThickness(for: opposite)
+        let reservedStrips = axis == .vertical
+            ? ColumnDividerView.hitWidth * (documents(for: opposite).isEmpty ? 1 : 2)
+            : 0
+        constraint.constant = min(desired, max(axis.thickness(of: self) - other - reservedStrips, 0))
     }
 
     private func updateSideVisibility() {

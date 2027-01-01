@@ -198,6 +198,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let snippets = utilityDocking.document(kind: .snippets)
         let inspector = utilityDocking.document(kind: .inspector)
         let toolbox = utilityDocking.document(kind: .toolbox)
+        // The probes below assume the canonical geometry (window 656
+        // wide, content 442 tall): pin it, so a frame left behind
+        // by state restoration — a manual resize, a probe's
+        // over-demand — cannot shift the width-dependent
+        // expectations.
+        window.setFrame(
+            NSRect(origin: window.frame.origin, size: NSSize(width: 656, height: 510)),
+            display: true)
         // The column's width after each dock, against the palettes'
         // shaped and solved widths: the column must equal the widest
         // palette exactly — never a few points more.
@@ -406,10 +414,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let ph14ColumnWidth = ph14.sideThickness(for: .left)
         let ph14MemberWidth = inspector.panelView.widthConstant
         log("SELFTEST PH14b columnDocked colW=\(ph14ColumnWidth) minX=\(ph14Inset.minX) width=\(ph14Inset.width) inset=\(ph14Inset.minX == ph14ColumnWidth + 8) member=\(ph14MemberWidth) refitToExtent=\(ph14MemberWidth == ph14Inset.width - PaletteDividerView.dividerHeight) synced=\(inspector.currentWidth == ph14MemberWidth)")
+        // The resize-path equality check in a row-docked state — the
+        // horizontal arm of the length arithmetic (the row's derived
+        // extent subtracts the inset strips) never runs in the
+        // column-only phases above.
+        log("SELFTEST EQ PH14b \(ph14.resizePathEqualityDescription())")
         utilityDocking.tearAway(snippets)
         window.contentView?.layoutSubtreeIfNeeded()
         let ph14FlushAgain = ph14.debugSideFrame(for: .top)
         log("SELFTEST PH14c columnTorn minX=\(ph14FlushAgain.minX) width=\(ph14FlushAgain.width) flush=\(ph14FlushAgain.minX == 0 && ph14FlushAgain.width == ph14ContainerWidth) memberKept=\(inspector.panelView.widthConstant == ph14MemberWidth) extentGrew=\(ph14FlushAgain.width > ph14Inset.width)")
+
+        // PH14d: the window-holds cap reserves the rows' inset
+        // strips (round 1, finding 2): an over-wide palette — a
+        // floating grip drag has no upper clamp — docks capped at the
+        // window's width less its own grab strip, and the inset row's
+        // extent never goes negative. The squeezed member and the
+        // over-wide newcomer are then restored, so the later phases
+        // start from PH14c's state.
+        let ph14SnippetsWidth = snippets.panelView.widthConstant
+        snippets.panelView.widthConstant = 700
+        snippets.currentWidth = 700
+        utilityDocking.dock(snippets, inWindow: window, side: .left, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph14CappedColumn = ph14.sideThickness(for: .left)
+        let ph14CappedRow = ph14.debugSideFrame(for: .top)
+        log("SELFTEST PH14d capReservesStrips capped=\(ph14CappedColumn) cappedAtWindowLessStrip=\(ph14CappedColumn == ph14ContainerWidth - 8) rowWidth=\(ph14CappedRow.width) rowNonNegative=\(ph14CappedRow.width >= 0)")
+        utilityDocking.tearAway(snippets)
+        snippets.panelView.widthConstant = ph14SnippetsWidth
+        snippets.currentWidth = ph14SnippetsWidth
+        window.contentView?.layoutSubtreeIfNeeded()
+        DockOrientation.horizontal.setLengthConstant(ph14MemberWidth, of: inspector.panelView)
+        window.contentView?.layoutSubtreeIfNeeded()
 
         // PH15: reorder and the insertion gap in a row: the slot is
         // the dragged palette's width plus the seam divider; opening
