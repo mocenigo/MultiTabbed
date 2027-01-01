@@ -466,6 +466,9 @@ policy-blind):
 
 ### D3a — The dividers' final look (the user-refined design, verified pixel-by-pixel)
 
+This section describes the **doubleLine** style — the default; D3b
+below specifies the singleLine style's arithmetic.
+
 The band dividers carry **double rules**; the seams between stacked
 members keep the **single line + handle**. The palettes' own borders
 are load-bearing throughout: every hairline lands exactly on a
@@ -500,7 +503,9 @@ border row, reinforcing it instead of thickening it.
   color:width:)` stores, applies to every installed container, and
   hands the knobs to fresh ones at install; the demo reads
   `-DockingDividerBoreColor` ("r,g,b" or hex RRGGBB) and
-  `-DockingDividerBoreWidth`.
+  `-DockingDividerBoreWidth`, and the View ▸ Double-Line Separation
+  submenu presets the width (1/2/4/8 pt, radio-checked against the
+  controller — see D3b's preset-submenu note).
 - **Seams and the trailing handle** (`PaletteDividerView`): the
   members touch edge to edge — their own borders read as the single
   line between them — and a centered grip pill is the handle; the
@@ -513,6 +518,132 @@ border row, reinforcing it instead of thickening it.
   the strips stay grabbable
   either way. The chain's budgets reserve the handle's own extent
   (`dividerHeight`) past the last member.
+
+### D3b — The single-line style and its spacing and line-width knobs (the second divider style)
+
+The singleLine style replaces the double rule and the bore with
+**one hairline** and insets the members by an application-global
+spacing **s** (`dividerSpacing`, default 8); the hairline itself
+carries an application-global width **w** (`dividerLineWidth`,
+default 1 — the extent it occupies on the band's inner-edge rows; 0
+is legal: no visible line, pure spacing, the strip's grab
+unaffected). The resizing areas are
+the style's own: the region between two docked members (the seam's
+gap), the member's bottom/right line (the trailing handle's straddle),
+and the region between the members and the separator line, also over
+the line (the band divider's strip). The line is inside the band, so
+the main content stays pinned at the band's inner edge exactly as in
+the double style. With **T** a band's thickness (the window border to
+the band's inner edge) and `hitWidth = 8` unchanged:
+
+- **The line**: one hairline (separatorColor; secondaryLabelColor on
+  hover) occupying **w rows** at the band's inner edge — a top
+  band's LAST rows [T−w, T), a bottom band's FIRST rows, a left
+  band's last columns, a right band's first columns.
+- **The members**: inset s from the window's border on the outer
+  side, s from the line on the inner side, and s from both band ends
+  along the band. A member's thickness is **T − w − 2s**; the first
+  sits at `band.leading + s`, members separate by exactly s (the
+  chain pin's constant), the last member's trailing edge at
+  `band.trailing − s`.
+- **The band divider strip**: extent **s + w + 8**, spanning
+  [inner edge − w − s, inner edge + 8) — the s gap between the member
+  and the line, the line's w rows, and the unchanged 8 pt
+  content-side over-reach (the strip's leading edge lands exactly on
+  the member's inner edge, adjacent, no overlap). The line draws at
+  local `hitWidth` from the strip's CONTENT-side edge with
+  height/width w — equivalently local y = 8 for a top band's strip,
+  local x = 8 for a right band's strip (non-flipped local
+  coordinates), local y = s for a bottom band's strip, local x = s
+  for a left band's strip — and runs the strip's full length (the gap
+  is the strip-local [8+w, 8+w+s) band-side region). The drag and
+  cursor machinery is unchanged.
+- **Junction corners — the adjacency rule**: at an inset end (a
+  perpendicular band present) the strip stops at the perpendicular
+  band's inner edge — the same constant-0 end pin as the double
+  style's — and the line it draws starts exactly there, **flush
+  against the perpendicular band's full-length line**, which owns the
+  crossing square alone: reaching INTO the perpendicular band would
+  stack the two separator fills on the crossing square and render it
+  a darker blend (the pixel-verified defect this rule replaces).
+  Under `.sidesFirst` the column's vertical line runs the full
+  height and the row's horizontal line stops at its edge; under
+  `.topBottomFirst` the transpose. The w × w corner square is the
+  perpendicular line's alone — the width knob does not change the
+  rule. At flush ends the line runs to the window's edge (at the
+  content top it plugs into the chrome's separator row — an overlap
+  by construction, left as is). The band's own end inset becomes the
+  perpendicular band's inner edge at constant 0 (the double style
+  keeps perpendicular thickness + boreWidth — the end-variant
+  constant is style-dependent). No hairline stops: there is no bore
+  to protect.
+- **The seam**: the seam view fills the s-gap exactly — extent s
+  pinned between the previous member's trailing edge and the next
+  member's leading edge — and draws NOTHING (the gap itself is the
+  grab; the drag semantics — resize the member before it, the
+  members after ride along — are unchanged). The double style keeps
+  the 7 pt straddle + pill.
+- **The trailing handle**: keeps the 7 pt straddle at the last
+  member's end edge (the member's own edge line is the visual grab),
+  draws nothing, and its grow cap is `band.trailing − s`.
+- **The pills**: never drawn in the single style — the handles knob is
+  inert there by construction (the pills never draw regardless of
+  it).
+- **The budgets and floors**: the available member extent is band
+  extent − 2s (the end paddings) − (n−1)·s (the seams' gaps; the line
+  width is not per-member); the double style keeps the edge-to-edge
+  budgets (extent − 7). The thickness floors (`thicknessMinimum`,
+  the pair rebalance floor) and the dock's growth shift by the
+  single style's overhead **w + 2s** — a band carries the line's w
+  rows and both paddings beyond its members' own extent, so a dock
+  preserves the palette's size exactly;
+  `constantDerivedSideLength` subtracts just the neighbor thickness
+  (no bore term — the line is inside the band). The
+  `carvedDividerHitWidth` reserves are unchanged (the 8 pt over-reach
+  is mode-independent).
+- **The style switch** preserves the members' THICKNESSES — the
+  band grows by w + 2s: each side with members shifts its thickness
+  by **+ (w + 2s)** going double → single and **− (w + 2s)** going
+  back (w the current line width), floored at the side's effective
+  minimum (the palette minimum + w + 2s). The LENGTH budgets absorb
+  the paddings and the (n−1) seam gaps, so a tight side refits
+  shorter members. THEN the structural pins rebuild (the strip
+  extent, the band-side straddle, and the end-variant constants
+  changed), every occupied side's chain rebuilds, one forced pass
+  gives the refit fresh frames, the refits run, and the strips
+  redraw. **A live spacing or line-width change relayouts the same
+  way WITHOUT the thickness shift** — they are spacing knobs, and
+  the members' thicknesses ride their bands' fixed extents
+  (changing by 2Δs and Δw; the style switch's shift is the
+  thickness-preserving exception). Empty sides
+  stay at zero. The status bar, the drop badge, and the floating
+  palettes are unaffected.
+- **The API**: `DockingDividerStyle` (`.doubleLine` the default,
+  `.singleLine`); `DockingContainerView.dividerStyle` /
+  `dividerSpacing` / `dividerLineWidth` (the two numeric knobs clamp
+  negatives to 0 and still relayout, mirroring the bore width
+  clamp's shape; `dividerLineWidth` is inert in the double style —
+  the pair's hairlines stay 1 pt);
+  `UtilityDockingController.setDividerStyle(_:)` /
+  `setDividerSpacing(_:)` / `setDividerLineWidth(_:)` — stored,
+  handed to every installed container, inherited at install (the
+  spacing-then-style-then-width order; the width is part of the
+  single-mode relayout). The demo reads
+  `-DockingDividerStyle Single|Double` (case-insensitive; anything
+  else keeps the default), `-DockingDividerSpacing <number>`, and
+  `-DockingDividerLineWidth <number>`, and the View ▸ Use
+  Single-Line Dividers toggle (checkmark + validation, folded into
+  `validateMenuItem`; the handles item stays and is simply inert in
+  the single style). The View menu also presets the three numeric
+  knobs as radio submenus after the toggle — **Double-Line
+  Separation** (1/2/4/8 pt, through `setDividerBore(color:width:)`
+  keeping the bore's color), **Single-Line Spacing** (4/8/12/16 pt),
+  and **Single-Line Line Width** (1/2/3 pt) — each item carrying its
+  value, validation marking exactly the item matching the
+  controller's current value (the checkmark follows launch arguments
+  and API writes), and the knobs freely settable while the other
+  style is active — inert until their style applies, useful
+  pre-configuration.
 
 ### D4 — Drop regions, corners, highlight, disabled sides
 

@@ -130,6 +130,47 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             utilityDocking.setDividerHandlesVisible(
                 defaults.bool(forKey: "DockingDividerHandles"))
         }
+        // The band dividers' style through the same route:
+        // DockingDividerStyle as "Single" or "Double"
+        // (case-insensitive; anything else keeps the double
+        // default), and DockingDividerSpacing as a number — the
+        // single style's gaps (negatives clamp to 0).
+        if let raw = defaults.string(forKey: "DockingDividerStyle") {
+            switch raw.trimmingCharacters(in: .whitespaces).lowercased() {
+            case "single", "singleline":
+                utilityDocking.setDividerStyle(.singleLine)
+            case "double", "doubleline":
+                utilityDocking.setDividerStyle(.doubleLine)
+            default:
+                break
+            }
+        }
+        if let object = defaults.object(forKey: "DockingDividerSpacing") {
+            var spacing: CGFloat?
+            if let number = object as? NSNumber {
+                spacing = number.doubleValue
+            } else if let string = object as? String, let value = Double(string) {
+                spacing = value
+            }
+            if let spacing {
+                utilityDocking.setDividerSpacing(spacing)
+            }
+        }
+        // The single style's line width through the same route:
+        // DockingDividerLineWidth as a number (inert while the double
+        // style is active; negatives clamp to 0 — a 0-width line is
+        // legal, no visible line).
+        if let object = defaults.object(forKey: "DockingDividerLineWidth") {
+            var lineWidth: CGFloat?
+            if let number = object as? NSNumber {
+                lineWidth = number.doubleValue
+            } else if let string = object as? String, let value = Double(string) {
+                lineWidth = value
+            }
+            if let lineWidth {
+                utilityDocking.setDividerLineWidth(lineWidth)
+            }
+        }
     }
 
     /// The demo's parsing for DockingDividerBoreColor: "r,g,b"
@@ -192,6 +233,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if menuItem.action == #selector(toggleDividerHandles(_:)) {
             menuItem.state = utilityDocking.dividerHandlesVisible ? .on : .off
+        }
+        if menuItem.action == #selector(toggleDividerStyle(_:)) {
+            menuItem.state = utilityDocking.dividerStyle == .singleLine ? .on : .off
+        }
+        // The preset submenus' radio marks: exactly the item whose
+        // value equals the controller's current knob (none when a
+        // launch argument or an API write set a value outside the
+        // presets) — the same controller-reading discipline as the
+        // handles and style items above.
+        if menuItem.action == #selector(setDividerBoreWidthPreset(_:)) {
+            menuItem.state = CGFloat(menuItem.tag) == utilityDocking.dividerBoreWidth ? .on : .off
+        }
+        if menuItem.action == #selector(setDividerSpacingPreset(_:)) {
+            menuItem.state = CGFloat(menuItem.tag) == utilityDocking.dividerSpacing ? .on : .off
+        }
+        if menuItem.action == #selector(setDividerLineWidthPreset(_:)) {
+            menuItem.state = CGFloat(menuItem.tag) == utilityDocking.dividerLineWidth ? .on : .off
         }
         return true
     }
@@ -278,19 +336,125 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let index = viewMenu.items.firstIndex(where: { $0.title == "Show Status Bar" })
             ?? viewMenu.items.count
         viewMenu.insertItem(handlesItem, at: index + 1)
+        let singleLineItem = NSMenuItem(
+            title: "Use Single-Line Dividers",
+            action: #selector(AppDelegate.toggleDividerStyle(_:)),
+            keyEquivalent: "")
+        singleLineItem.target = self
+        singleLineItem.state = utilityDocking.dividerStyle == .singleLine ? .on : .off
+        if let handlesIndex = viewMenu.items.firstIndex(where: { $0.title == "Show Divider Handles" }) {
+            viewMenu.insertItem(singleLineItem, at: handlesIndex + 1)
+        } else {
+            viewMenu.addItem(singleLineItem)
+        }
+        // The three numeric knobs' preset submenus (D3b; the bore
+        // submenu exposes D3a's knob): the fixed values as radio
+        // items, each carrying its value in its tag and routing
+        // through the knob's existing controller setter. The knobs
+        // may be set while the other style is active — they are
+        // inert until their style applies, which is fine and useful
+        // pre-configuration; validation marks exactly the item
+        // matching the controller's current value on every menu
+        // open (see validateMenuItem), so the checkmark follows
+        // launch arguments and API writes too.
+        let presetMenus = [
+            dividerPresetMenu(
+                title: "Double-Line Separation",
+                values: [1, 2, 4, 8],
+                action: #selector(AppDelegate.setDividerBoreWidthPreset(_:)),
+                current: utilityDocking.dividerBoreWidth),
+            dividerPresetMenu(
+                title: "Single-Line Spacing",
+                values: [4, 8, 12, 16],
+                action: #selector(AppDelegate.setDividerSpacingPreset(_:)),
+                current: utilityDocking.dividerSpacing),
+            dividerPresetMenu(
+                title: "Single-Line Line Width",
+                values: [1, 2, 3],
+                action: #selector(AppDelegate.setDividerLineWidthPreset(_:)),
+                current: utilityDocking.dividerLineWidth),
+        ]
+        if let singleLineIndex = viewMenu.items.firstIndex(where: { $0.title == "Use Single-Line Dividers" }) {
+            for (offset, menu) in presetMenus.enumerated() {
+                let presetItem = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+                presetItem.submenu = menu
+                viewMenu.insertItem(presetItem, at: singleLineIndex + 1 + offset)
+            }
+        } else {
+            for menu in presetMenus {
+                let presetItem = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+                presetItem.submenu = menu
+                viewMenu.addItem(presetItem)
+            }
+        }
+    }
+
+    /// Builds one numeric divider knob's preset submenu: the fixed
+    /// values as items, each carrying its value in its tag, with the
+    /// controller's current value's item checked (validation re-marks
+    /// it on every menu open, so the build-time mark is only the
+    /// first paint).
+    private func dividerPresetMenu(title: String, values: [Int], action: Selector, current: CGFloat) -> NSMenu {
+        let menu = NSMenu(title: title)
+        for value in values {
+            let item = NSMenuItem(title: "\(value) pt", action: action, keyEquivalent: "")
+            item.target = self
+            item.tag = value
+            item.state = CGFloat(value) == current ? .on : .off
+            menu.addItem(item)
+        }
+        return menu
     }
 
     /// View ▸ Show/Hide Divider Handles: toggles the grip pills on
     /// the seams and the trailing handles — global, unlike the
     /// status bar's per-window toggle: the controller's stored knob
     /// applies to every window's container, and the strips stay
-    /// grabbable either way.
+    /// grabbable either way. Inert in the single style: the pills
+    /// never draw there, whatever the knob says.
     @IBAction func toggleDividerHandles(_ sender: Any?) {
         let visible = !utilityDocking.dividerHandlesVisible
         utilityDocking.setDividerHandlesVisible(visible)
         if let item = sender as? NSMenuItem {
             item.state = visible ? .on : .off
         }
+    }
+
+    /// View ▸ Use Single-Line Dividers: toggles the band dividers'
+    /// style — global like the handles knob: every installed
+    /// container relayouts, preserving the docked members' thicknesses
+    /// (the bands' thicknesses shift by the single style's
+    /// overhead), and fresh containers inherit the style at
+    /// install. The double style is the default.
+    @IBAction func toggleDividerStyle(_ sender: Any?) {
+        let single = utilityDocking.dividerStyle == .doubleLine
+        utilityDocking.setDividerStyle(single ? .singleLine : .doubleLine)
+        if let item = sender as? NSMenuItem {
+            item.state = single ? .on : .off
+        }
+    }
+
+    /// View ▸ Double-Line Separation ▸ n pt: the bore pair's spread
+    /// preset (D3a's knob), keeping the bore's color. The knob is
+    /// inert while the single style is active — the choice
+    /// pre-configures the switch back.
+    @IBAction func setDividerBoreWidthPreset(_ sender: NSMenuItem) {
+        utilityDocking.setDividerBore(
+            color: utilityDocking.dividerBoreColor,
+            width: CGFloat(sender.tag))
+    }
+
+    /// View ▸ Single-Line Spacing ▸ n pt: the single style's spacing
+    /// s preset. The knob is inert while the double style is active.
+    @IBAction func setDividerSpacingPreset(_ sender: NSMenuItem) {
+        utilityDocking.setDividerSpacing(CGFloat(sender.tag))
+    }
+
+    /// View ▸ Single-Line Line Width ▸ n pt: the single style's line
+    /// width w preset. The knob is inert while the double style is
+    /// active.
+    @IBAction func setDividerLineWidthPreset(_ sender: NSMenuItem) {
+        utilityDocking.setDividerLineWidth(CGFloat(sender.tag))
     }
 
 
@@ -361,6 +525,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             display: true)
         window.ignoresMouseEvents = true
         defer { window.ignoresMouseEvents = false }
+        // The suite asserts the double style's geometry baselines
+        // (its budgets, refits, and frame arithmetic), so it pins
+        // the style at its default regardless of the
+        // -DockingDividerStyle launch argument — one write, before
+        // anything docks, while no container exists to relayout;
+        // the D3b arms below switch to the single style themselves.
+        // The spacing and line-width knobs are inert in the double
+        // style, so they need no forcing (their arms read the live
+        // knobs and set their own values), and the bore-width arms
+        // already read the live knob.
+        utilityDocking.setDividerStyle(.doubleLine)
         // The column's width after each dock, against the palettes'
         // shaped and solved widths: the column must equal the widest
         // palette exactly — never a few points more.
@@ -916,6 +1091,143 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let ph22RowReinstalled = ph22Reinstalled.debugSideFrame(for: .bottom)
         log("SELFTEST PH22c reinstalled plainRestored=\(ph22PlainRestored) containerInRoot=\(ph22Root.content === ph22Reinstalled) rowMinY=\(ph22RowReinstalled.minY) rowAtRest=\(ph22RowReinstalled == ph22RowUnbarred) rowNow=\(ph22RowReinstalled) rowThen=\(ph22RowUnbarred) summaryOk=\(ph22Root.statusBar.summary == "Bottom 1")")
         utilityDocking.tearAway(snippets)
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        // ---- Phase D3b: the single-line style ----
+
+        // PH23: the style switch preserves the docked members'
+        // thicknesses. PH22's tail leaves every side empty and the
+        // window wrapped; the top dock rebuilds the container in the
+        // double style (the pre-switch thickness read there), and the
+        // switch relayouts the same container: the band's thickness
+        // grows by the single style's overhead (w + 2s), the
+        // member's frame sits s from the band's leading edge, and
+        // its thickness is the band's less the line's w rows and
+        // both paddings — its double-style thickness exactly (the
+        // length budgets absorb the paddings and seam gaps, so a
+        // tight side refits shorter members; this side has room).
+        func ph23Container() -> DockingContainerView? {
+            (window.contentView as? WindowRootView)?.content as? DockingContainerView
+                ?? window.contentView as? DockingContainerView
+        }
+        utilityDocking.dock(inspector, inWindow: window, side: .top, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph23 = ph23Container() else {
+            log("SELFTEST PH23 no container")
+            return
+        }
+        let ph23Spacing = utilityDocking.dividerSpacing
+        let ph23LineWidth = utilityDocking.dividerLineWidth
+        let ph23ThicknessBefore = ph23.sideThickness(for: .top)
+        utilityDocking.setDividerStyle(.singleLine)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph23Band = ph23.debugSideFrame(for: .top)
+        let ph23Member = inspector.panelView.frame
+        log("SELFTEST PH23 singleBasic s=\(ph23Spacing) before=\(ph23ThicknessBefore) after=\(ph23.sideThickness(for: .top)) bandGrew=\(ph23.sideThickness(for: .top) == ph23ThicknessBefore + ph23LineWidth + 2 * ph23Spacing) originS=\(ph23Member.minX == ph23Spacing) thickness=\(ph23Member.height) expect=\(ph23Band.height - ph23LineWidth - 2 * ph23Spacing) sizeKept=\(ph23Member.height == ph23ThicknessBefore)")
+
+        // PH24: the single-line seam: a second member docks after
+        // the first — its origin sits exactly s past the first
+        // member's end (the chain pin's constant), the seam view
+        // filling the gap between them (and drawing nothing — the
+        // gap itself is the grab).
+        utilityDocking.dock(snippets, inWindow: window, side: .top, at: 1)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph24First = inspector.panelView.frame
+        let ph24Second = snippets.panelView.frame
+        log("SELFTEST PH24 singleSeam first=[\(Int(ph24First.minX)), \(Int(ph24First.width))] second=[\(Int(ph24Second.minX)), \(Int(ph24Second.width))] gap=\(ph24Second.minX - ph24First.maxX) seamS=\(ph24Second.minX == ph24First.maxX + ph23Spacing)")
+
+        // PH25: the single-line junction: a left column docks — the
+        // row band's leading end hands over to the inset variant at
+        // constant 0 (the column band's inner edge; the double style
+        // would add the bore width), and the row divider strip
+        // stops at the same edge, so the row's line lands flush
+        // against the column's full-height line — the crossing square
+        // stays the column's line alone, single-weight (an extension
+        // into the column band would stack the two separator fills
+        // there and render a darker blend).
+        utilityDocking.dock(toolbox, inWindow: window, side: .left, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph25Column = ph23.debugSideFrame(for: .left)
+        let ph25Row = ph23.debugSideFrame(for: .top)
+        let ph25Strip = ph23.debugDividerFrame(for: .top)
+        log("SELFTEST PH25 singleJunction colW=\(ph25Column.width) rowMinX=\(ph25Row.minX) inset0=\(ph25Row.minX == ph25Column.width) stripMinX=\(ph25Strip.minX) lineAdjacent=\(ph25Strip.minX == ph25Column.width)")
+
+        // The PH23-PH25 teardown: every side empties (the last one's
+        // remove disposes the container); the single style stays up
+        // for PH26's width arm below, and the teardown after it
+        // restores the knobs' and the style's defaults — the state
+        // the later manual probes expect.
+        utilityDocking.tearAway(inspector)
+        utilityDocking.tearAway(snippets)
+        utilityDocking.tearAway(toolbox)
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        // PH26: the single style's line width knob (D3b): the line
+        // occupies w rows at the band's inner edge, so a member's
+        // thickness is T − w − 2s and the band divider strip's
+        // extent is s + w + 8. A fresh dock grows the band by the
+        // overhead w + 2s over the palette's pre-dock floating
+        // height — the size-preserving grow; a live width change
+        // would instead ride the band's fixed extent. The arm reads
+        // frames only, like its siblings.
+        utilityDocking.setDividerSpacing(8)
+        utilityDocking.setDividerLineWidth(3)
+        let ph26FloatingHeight = inspector.panelView.bounds.height
+        utilityDocking.dock(inspector, inWindow: window, side: .top, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph26 = ph23Container() else {
+            log("SELFTEST PH26 no container")
+            return
+        }
+        let ph26BandThickness = ph26.sideThickness(for: .top)
+        let ph26MemberHeight = inspector.panelView.frame.height
+        let ph26StripExtent = ph26.debugDividerFrame(for: .top).height
+        log("SELFTEST PH26 singleLineWidth w=3.0 s=8.0 floatH=\(ph26FloatingHeight) band=\(ph26BandThickness) member=\(ph26MemberHeight) thickOk=\(ph26MemberHeight == ph26BandThickness - 3 - 16) stripExtent=\(ph26StripExtent) extentOk=\(ph26StripExtent == 3 + 8 + 8) bandGrew=\(ph26BandThickness == ph26FloatingHeight + 3 + 16)")
+
+        // PH26's teardown: its container goes (the last member's
+        // remove disposes it) and the line width returns to its
+        // default, so PH27 docks at the defaults. The style stays
+        // single — PH27 rides the knobs in it.
+        utilityDocking.tearAway(inspector)
+        utilityDocking.setDividerLineWidth(1)
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        // PH27: the ride semantics on a populated container (D3b):
+        // the spacing and the line width are spacing knobs — a live
+        // change relayouts WITHOUT the thickness shift. The band
+        // keeps its thickness and its flush end; the member's
+        // thickness rides the band's fixed extent, changing by the
+        // insets' own deltas (2Δs for a spacing change, Δw for a
+        // width change), and the first member's origin moves with
+        // the band-end padding — the firstPin's constant is s, so
+        // an 8 -> 12 spacing move shifts it by exactly 4 (the honest
+        // read of the pins, not "unchanged"). The arm docks one
+        // palette at the defaults, reads the resting geometry, then
+        // rides each knob and reads again.
+        utilityDocking.dock(inspector, inWindow: window, side: .top, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph27 = ph23Container() else {
+            log("SELFTEST PH27 no container")
+            return
+        }
+        let ph27BandBefore = ph27.debugSideFrame(for: .top)
+        let ph27MemberBefore = inspector.panelView.frame
+        utilityDocking.setDividerSpacing(12)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph27BandAfterSpacing = ph27.debugSideFrame(for: .top)
+        let ph27MemberAfterSpacing = inspector.panelView.frame
+        utilityDocking.setDividerLineWidth(3)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph27BandAfterWidth = ph27.debugSideFrame(for: .top)
+        let ph27MemberAfterWidth = inspector.panelView.frame
+        log("SELFTEST PH27 singleRide sThickKept=\(ph27BandAfterSpacing.height == ph27BandBefore.height) sEndInsetKept=\(ph27BandAfterSpacing.minX == ph27BandBefore.minX && ph27BandAfterSpacing.width == ph27BandBefore.width) sMemberShrunk8=\(ph27MemberBefore.height - ph27MemberAfterSpacing.height == 8) sOriginMoved4=\(ph27MemberAfterSpacing.minX - ph27MemberBefore.minX == 4) wThickKept=\(ph27BandAfterWidth.height == ph27BandBefore.height) wMemberShrunk2=\(ph27MemberAfterSpacing.height - ph27MemberAfterWidth.height == 2)")
+
+        // The arms' teardown: the spacing, the line width, and the
+        // style return to their defaults, every side empty again.
+        utilityDocking.tearAway(inspector)
+        utilityDocking.setDividerSpacing(8)
+        utilityDocking.setDividerLineWidth(1)
+        utilityDocking.setDividerStyle(.doubleLine)
         window.contentView?.layoutSubtreeIfNeeded()
 
         log("SELFTEST frameBefore=\(frameAtStart) frameAfter=\(window.frame)")

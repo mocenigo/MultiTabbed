@@ -127,6 +127,23 @@ final class UtilityDockingController {
     /// install (the inheritance rule).
     private(set) var dividerBoreColor: NSColor = .windowBackgroundColor
     private(set) var dividerBoreWidth: CGFloat = 1
+    /// The band dividers' style (D3b): the double style's rule pair
+    /// with the bore channel (the default), or the single style's
+    /// one hairline with the members inset by the spacing. Stored
+    /// immediately and handed to every installed container — the
+    /// style change relayouts each one, preserving the docked
+    /// members' thicknesses — and inherited by fresh ones at install.
+    private(set) var dividerStyle: DockingDividerStyle = .doubleLine
+    /// The single style's spacing s — the members' distance from
+    /// the window's borders, the line, and each other. Stored,
+    /// handed, and inherited like the style; the double style reads
+    /// nothing of it.
+    private(set) var dividerSpacing: CGFloat = 8
+    /// The single style's line width w — the extent the hairline
+    /// occupies on the bands' inner-edge rows. Stored, handed, and
+    /// inherited like the spacing; the double style reads nothing of
+    /// it (its pair's hairlines stay 1 pt).
+    private(set) var dividerLineWidth: CGFloat = 1
     /// Whether a palette drag session is live — the restructure's
     /// deferral trigger (D8): a policy set mid-session stores and
     /// lands at the session's end. The reachable mid-session callers
@@ -378,6 +395,91 @@ final class UtilityDockingController {
     private func applyDividerBore(to container: DockingContainerView) {
         container.dividerBoreColor = dividerBoreColor
         container.dividerBoreWidth = dividerBoreWidth
+    }
+
+    // MARK: Divider style
+
+    /// Sets the band dividers' style (D3b). Stored immediately and
+    /// handed to every installed container — each one relayouts,
+    /// preserving its docked members' thicknesses (the bands
+    /// shift by the single style's overhead, then the pins, the
+    /// chains, and the refits rebuild); fresh containers inherit the
+    /// style at install. The relayouts rebuild the chains, and an
+    /// open insertion gap's pin belongs to the old chain — every
+    /// gap closes first (the restructure's discipline). Like the
+    /// carving order, and unlike the display-only bore knobs, this
+    /// is a structural change; the reachable mid-session callers
+    /// remain programmatic only.
+    func setDividerStyle(_ style: DockingDividerStyle) {
+        guard style != dividerStyle else { return }
+        dividerStyle = style
+        closeInsertionGap()
+        for container in containers.values {
+            container.hideInsertionGap()
+        }
+        for container in containers.values {
+            container.dividerStyle = dividerStyle
+        }
+    }
+
+    /// Sets the single style's spacing s. Stored immediately and
+    /// handed to every installed container — a change relayouts the
+    /// single-style containers the same way the style change does,
+    /// WITHOUT the thickness shift (the spacing is a spacing knob;
+    /// the members' thicknesses ride their bands' fixed extents) —
+    /// and the double-style containers read nothing of it: the knob
+    /// is inert while they are active, and the choice pre-configures
+    /// the switch back. A non-finite value keeps the current one;
+    /// negatives clamp to 0.
+    func setDividerSpacing(_ spacing: CGFloat) {
+        let clamped = spacing.isFinite ? max(0, spacing) : dividerSpacing
+        guard clamped != dividerSpacing else { return }
+        dividerSpacing = clamped
+        closeInsertionGap()
+        for container in containers.values {
+            container.hideInsertionGap()
+        }
+        for container in containers.values {
+            container.dividerSpacing = dividerSpacing
+        }
+    }
+
+    /// Sets the single style's line width w. Stored immediately and
+    /// handed to every installed container — a change relayouts the
+    /// single-style containers the same way a spacing change does,
+    /// WITHOUT the thickness shift (the spacing change's precedent:
+    /// the members' thicknesses ride their bands' fixed extents,
+    /// changing by Δw) — and the double-style containers read nothing
+    /// of it: the knob is inert while they are active, and the choice
+    /// pre-configures the switch back. A non-finite value keeps the
+    /// current one; negatives clamp to 0. A 0-width line is legal —
+    /// no visible line, pure spacing, the strip's grab unaffected.
+    func setDividerLineWidth(_ lineWidth: CGFloat) {
+        let clamped = lineWidth.isFinite ? max(0, lineWidth) : dividerLineWidth
+        guard clamped != dividerLineWidth else { return }
+        dividerLineWidth = clamped
+        closeInsertionGap()
+        for container in containers.values {
+            container.hideInsertionGap()
+        }
+        for container in containers.values {
+            container.dividerLineWidth = dividerLineWidth
+        }
+    }
+
+    /// The divider style knobs' hand-off at install — the inheritance
+    /// rule: a fresh container picks up the stored spacing, style,
+    /// and line width, in that order — the spacing-then-style-then-
+    /// width order. The spacing write is inert on a fresh container
+    /// (it starts in the double style, which reads nothing of it),
+    /// the style write relayouts it into the single style, and the
+    /// width write completes the single style's geometry through its
+    /// own relayout (the width is part of the single-mode relayout);
+    /// on an empty container each pass is a trivial rebuild.
+    private func applyDividerStyle(to container: DockingContainerView) {
+        container.dividerSpacing = dividerSpacing
+        container.dividerStyle = dividerStyle
+        container.dividerLineWidth = dividerLineWidth
     }
 
     /// Whether the seams' and the trailing handle's grip pills draw —
@@ -708,8 +810,13 @@ final class UtilityDockingController {
         if container !== gappedContainer {
             closeInsertionGap()
         }
+        // The slot reserves the seam the drop will leave: the double
+        // style's divider extent, or the single style's s gap.
+        let seamExtent = container.dividerStyle == .singleLine
+            ? container.dividerSpacing
+            : PaletteDividerView.dividerHeight
         let slotLength = target.side.orientation.lengthConstant(of: dragged.panelView)
-            + PaletteDividerView.dividerHeight
+            + seamExtent
         container.showInsertionGap(
             at: target.index,
             in: target.side,
@@ -844,6 +951,7 @@ final class UtilityDockingController {
             // for any budget that follows structural change).
             root.layoutSubtreeIfNeeded()
             applyDividerBore(to: container)
+            applyDividerStyle(to: container)
             container.dividerHandlesVisible = dividerHandlesVisible
             containers[window] = container
             return container
@@ -852,6 +960,7 @@ final class UtilityDockingController {
         let container = DockingContainerView(
             mainContentView: contentView, carvingOrder: carvingOrder)
         applyDividerBore(to: container)
+        applyDividerStyle(to: container)
         container.dividerHandlesVisible = dividerHandlesVisible
         window.contentView = container
         containers[window] = container
