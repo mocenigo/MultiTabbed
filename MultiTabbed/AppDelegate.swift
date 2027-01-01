@@ -72,12 +72,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyDockingRegionDefaults() {
         let defaults = UserDefaults.standard
         for side in DockSide.allCases {
-            let name = side == .left ? "Left" : "Right"
             var region = utilityDocking.region(for: side)
-            if defaults.object(forKey: "Docking\(name)Enabled") != nil {
-                region.isEnabled = defaults.bool(forKey: "Docking\(name)Enabled")
+            if defaults.object(forKey: "Docking\(side.name)Enabled") != nil {
+                region.isEnabled = defaults.bool(forKey: "Docking\(side.name)Enabled")
             }
-            if let object = defaults.object(forKey: "Docking\(name)LandingWidth") {
+            if let object = defaults.object(forKey: "Docking\(side.name)LandingWidth") {
                 // Launch arguments land in the argument domain as
                 // strings; plist values come back as NSNumber. Accept
                 // both; a non-numeric value leaves the region alone.
@@ -158,10 +157,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Debug-only self-test (run by launching with the SelfTestDocking
     /// launch argument set to YES): docks all three palettes on the
     /// right side and walks the collapse/refit scenarios, logging the
-    /// solved geometry to the unified log. Exercises, in order: the
-    /// reported uncollapse overflow (a palette extended to the bottom
-    /// must give the uncollapsed height back), the extreme case (a
-    /// window too short for even the minimum heights keeps its
+    /// solved geometry to the unified log. PH0-PH13d exercise, in
+    /// order: the reported uncollapse overflow (a palette extended to
+    /// the bottom must give the uncollapsed height back), the extreme
+    /// case (a window too short for even the minimum heights keeps its
     /// overflow instead of fighting the layout), the no-restore policy
     /// after the window recovers, a tear-out and redock (the
     /// title-pin handover in both directions), the seam move (the
@@ -169,9 +168,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// floor and restoring live), the bottom-growth policy (the
     /// palettes above give for a bottom palette's uncollapse), a
     /// middle-seam drag (the palettes above the seam stay untouched;
-    /// the growth clamps at the floor), and an overflow drag (in a
-    /// chain already past the floor the held palette keeps its
-    /// height — no snap). The
+    /// the growth clamps at the floor), an overflow drag (in a chain
+    /// already past the floor the held palette keeps its height — no
+    /// snap), the live insertion gap, and the back-to-back dock probe.
+    /// PH14-PH18 (Phase B, rows) exercise: the first row dock on a
+    /// fresh container (the band flush with the window's edges, the
+    /// thickness growing to the newcomer's floating height), the
+    /// end-variant handover pair (flush->inset before a flanking
+    /// column's thickness write, the perpendicular refit shrinking
+    /// the row's members; inset->flush on the column's emptying, the
+    /// members keeping their squeezed widths), the row's insertion gap
+    /// and live-midline index stability, the seam drag and its clamp
+    /// in a row, the corner-resolution probes (nearest edge, tie
+    /// order, disabled-side fallthrough), and the cross-axis re-dock
+    /// carries (the shaped height into a row, the synced width into a
+    /// column, a squeezed member's squeezed width on tear-away). The
     /// window frame must never move on its own.
     private let selfTestLog = Logger(
         subsystem: "de.christiantietze.MultiTabbed", category: "selftest")
@@ -193,7 +204,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         func logWidths(_ step: Int) {
             guard let container = window.contentView as? DockingContainerView else { return }
             container.layoutSubtreeIfNeeded()
-            log("SELFTEST W\(step) colW=\(container.columnWidth(for: .right)) A_w=\(snippets.panelView.frame.width) B_w=\(inspector.panelView.frame.width) C_w=\(toolbox.panelView.frame.width) A_cw=\(snippets.currentWidth) B_cw=\(inspector.currentWidth) C_cw=\(toolbox.currentWidth)")
+            log("SELFTEST W\(step) colW=\(container.sideThickness(for: .right)) A_w=\(snippets.panelView.frame.width) B_w=\(inspector.panelView.frame.width) C_w=\(toolbox.panelView.frame.width) A_cw=\(snippets.currentWidth) B_cw=\(inspector.currentWidth) C_cw=\(toolbox.currentWidth)")
         }
         utilityDocking.dock(snippets, inWindow: window, side: .right, at: 0)
         logWidths(1)
@@ -357,6 +368,177 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let freshContainer = window.contentView as? DockingContainerView {
             log("SELFTEST PH13d backToBack \(heights()) chainBottom=\(chainBottom()) colH=\(freshContainer.bounds.height) fits=\(chainBottom() <= freshContainer.bounds.height)")
         }
+
+        // ---- Phase B: rows ----
+
+        // PH14: the first row dock on a fresh container, both flanking
+        // columns empty: the band hugs the window's edges exactly —
+        // no dead margins — and the row's thickness grows to the
+        // newcomer's carried floating height. Then the end-variant
+        // handover pair: docking a palette into a flanking column
+        // flips the row's near end flush->inset before the thickness
+        // write, the forced pass solves both changes, and the
+        // perpendicular refit shrinks the row's overflowing member to
+        // the post-inset extent; tearing the column palette out flips
+        // inset->flush, and the members keep their squeezed widths
+        // (the zeroing write's refit is shrink-only, the row's extent
+        // only growing).
+        utilityDocking.tearAway(snippets)
+        inspector.panelView.heightConstant = 150
+        utilityDocking.tearAway(inspector)
+        utilityDocking.tearAway(toolbox)
+        utilityDocking.dock(inspector, inWindow: window, side: .top, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph14 = window.contentView as? DockingContainerView else {
+            log("SELFTEST PH14 no container")
+            return
+        }
+        let ph14ContainerWidth = ph14.bounds.width
+        let ph14Flush = ph14.debugSideFrame(for: .top)
+        log("SELFTEST PH14 rowFirst minX=\(ph14Flush.minX) width=\(ph14Flush.width) containerW=\(ph14ContainerWidth) height=\(ph14.sideThickness(for: .top)) hugs=\(ph14Flush.minX == 0 && ph14Flush.width == ph14ContainerWidth) growsTo150=\(ph14.sideThickness(for: .top) == 150)")
+        // Grow the row's single member past what the inset row will
+        // hold, the way a trailing-handle drag does.
+        DockOrientation.horizontal.setLengthConstant(600, of: inspector.panelView)
+        window.contentView?.layoutSubtreeIfNeeded()
+        utilityDocking.dock(snippets, inWindow: window, side: .left, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph14Inset = ph14.debugSideFrame(for: .top)
+        let ph14ColumnWidth = ph14.sideThickness(for: .left)
+        let ph14MemberWidth = inspector.panelView.widthConstant
+        log("SELFTEST PH14b columnDocked colW=\(ph14ColumnWidth) minX=\(ph14Inset.minX) width=\(ph14Inset.width) inset=\(ph14Inset.minX == ph14ColumnWidth + 8) member=\(ph14MemberWidth) refitToExtent=\(ph14MemberWidth == ph14Inset.width - PaletteDividerView.dividerHeight) synced=\(inspector.currentWidth == ph14MemberWidth)")
+        utilityDocking.tearAway(snippets)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph14FlushAgain = ph14.debugSideFrame(for: .top)
+        log("SELFTEST PH14c columnTorn minX=\(ph14FlushAgain.minX) width=\(ph14FlushAgain.width) flush=\(ph14FlushAgain.minX == 0 && ph14FlushAgain.width == ph14ContainerWidth) memberKept=\(inspector.panelView.widthConstant == ph14MemberWidth) extentGrew=\(ph14FlushAgain.width > ph14Inset.width)")
+
+        // PH15: reorder and the insertion gap in a row: the slot is
+        // the dragged palette's width plus the seam divider; opening
+        // it at an index pushes that member and everything after it
+        // by exactly the slot length, the leading member untouched;
+        // the index is stable over the pushed member's live mid-X;
+        // the end slot moves no member; closing restores exactly.
+        utilityDocking.dock(snippets, inWindow: window, side: .top, at: 1)
+        utilityDocking.dock(toolbox, inWindow: window, side: .top, at: 2)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph15RowHeight = ph14.sideThickness(for: .top)
+        let ph15Widths = [inspector, snippets, toolbox].map { $0.panelView.widthConstant }
+        log("SELFTEST PH15 rowGrew height=\(ph15RowHeight) growsToToolbox=\(ph15RowHeight == 171) widths=\(ph15Widths)")
+        let ph15RestingStarts = [inspector, snippets, toolbox].map { $0.panelView.frame.minX }
+        let ph15Slot = toolbox.panelView.widthConstant + PaletteDividerView.dividerHeight
+        ph14.showInsertionGap(at: 1, in: .top, gapHeight: ph15Slot)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph15GappedStarts = [inspector, snippets, toolbox].map { $0.panelView.frame.minX }
+        func liveMidX(of doc: UtilityDocument) -> CGFloat {
+            let panel = doc.panelView
+            return window.convertToScreen(panel.superview!.convert(panel.frame, to: nil)).midX
+        }
+        let ph15LiveIndex = ph14.insertionIndex(
+            at: NSPoint(x: liveMidX(of: snippets) - 5, y: window.frame.midY), in: .top)
+        log("SELFTEST PH15b gapAt1 starts=\(ph15GappedStarts) shift1=\(ph15GappedStarts[1] - ph15RestingStarts[1]) shift2=\(ph15GappedStarts[2] - ph15RestingStarts[2]) lead0untouched=\(ph15GappedStarts[0] == ph15RestingStarts[0]) slot=\(ph15Slot) liveIndex=\(ph15LiveIndex) expect=1")
+        ph14.showInsertionGap(at: 3, in: .top, gapHeight: ph15Slot)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph15EndStarts = [inspector, snippets, toolbox].map { $0.panelView.frame.minX }
+        log("SELFTEST PH15c gapAtEnd starts=\(ph15EndStarts) membersResting=\(ph15EndStarts == ph15RestingStarts)")
+        ph14.hideInsertionGap()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph15ClosedStarts = [inspector, snippets, toolbox].map { $0.panelView.frame.minX }
+        log("SELFTEST PH15d closed starts=\(ph15ClosedStarts) restored=\(ph15ClosedStarts == ph15RestingStarts)")
+
+        // PH16: the seam drag and its refit in a row: the member left
+        // of the seam resizes, the members after it ride at their
+        // gesture-start widths — and the anchor's growth clamps where
+        // the trailing minimums would not fit, never pinning past its
+        // start (here the chain already sits at the row's extent, so
+        // the growth pins at the start width).
+        let ph16Snapshot = ph14.seamDragStartHeights(above: inspector)
+        ph14.applySeamDrag(above: inspector, toHeight: 500, restoring: ph16Snapshot)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph16GrowWidths = [inspector, snippets, toolbox].map { $0.panelView.widthConstant }
+        log("SELFTEST PH16 seamGrow widths=\(ph16GrowWidths) anchoredAtStart=\(ph16GrowWidths[0] == ph15Widths[0]) trailingRide=\(ph16GrowWidths[1] == ph15Widths[1] && ph16GrowWidths[2] == ph15Widths[2])")
+        ph14.applySeamDrag(above: inspector, toHeight: 200, restoring: ph16Snapshot)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph16ShrinkWidths = [inspector, snippets, toolbox].map { $0.panelView.widthConstant }
+        log("SELFTEST PH16b seamShrink widths=\(ph16ShrinkWidths) shrunk=\(ph16ShrinkWidths[0] == 200) trailingRide=\(ph16ShrinkWidths[1] == ph15Widths[1] && ph16ShrinkWidths[2] == ph15Widths[2])")
+
+        // PH17: corner resolution. The drop target at a corner lies
+        // in up to two regions; the nearest window edge wins, ties
+        // break in the fixed order left, right, top, bottom, and a
+        // cursor over a disabled side's docked band falls through.
+        utilityDocking.tearAway(inspector)
+        utilityDocking.tearAway(snippets)
+        utilityDocking.tearAway(toolbox)
+        utilityDocking.dock(snippets, inWindow: window, side: .left, at: 0)
+        utilityDocking.dock(toolbox, inWindow: window, side: .bottom, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        func probe(_ point: NSPoint) -> String {
+            utilityDocking.probeDropTarget(mouse: point)?.side.name ?? "none"
+        }
+        // The occlusion state — dropTarget's drawn-tab gate — is
+        // delivered by the window server through the event loop;
+        // pump it before probing.
+        let ph17OcclusionDeadline = Date(timeIntervalSinceNow: 2)
+        while !window.occlusionState.contains(.visible), Date() < ph17OcclusionDeadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        let ph17Frame = window.frame
+        let ph17Content = window.contentScreenFrame
+        log("SELFTEST PH17 frame=\(ph17Frame) content=\(ph17Content)")
+        log("SELFTEST PH17 diag=\(utilityDocking.debugDropDiagnostics(mouse: NSPoint(x: ph17Frame.minX + 50, y: ph17Content.minY + 30)))")
+        let pDeepLeft = NSPoint(x: ph17Frame.minX + 50, y: ph17Content.minY + 30)
+        let pLeftEdge = NSPoint(x: ph17Frame.minX + 15, y: ph17Content.minY + 150)
+        log("SELFTEST PH17 dockedVsDocked deepLeft=\(probe(pDeepLeft)) expect=Bottom leftEdge=\(probe(pLeftEdge)) expect=Left")
+        utilityDocking.tearAway(toolbox)
+        window.contentView?.layoutSubtreeIfNeeded()
+        log("SELFTEST PH17b dockedVsStripe deepLeft=\(probe(pDeepLeft)) expect=Bottom")
+        utilityDocking.tearAway(snippets)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let pTie = NSPoint(x: ph17Frame.minX + 100, y: ph17Content.minY + 100)
+        let pLeftHug = NSPoint(x: ph17Frame.minX + 30, y: ph17Content.minY + 200)
+        let pBottomHug = NSPoint(x: ph17Frame.minX + 200, y: ph17Content.minY + 30)
+        log("SELFTEST PH17c stripeVsStripe tie=\(probe(pTie)) expect=Left leftHug=\(probe(pLeftHug)) expect=Left bottomHug=\(probe(pBottomHug)) expect=Bottom")
+        utilityDocking.dock(snippets, inWindow: window, side: .left, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        var leftRegion = utilityDocking.region(for: .left)
+        leftRegion.isEnabled = false
+        utilityDocking.setRegion(leftRegion, for: .left)
+        let pOverDisabled = NSPoint(x: ph17Frame.minX + 50, y: ph17Content.minY + 50)
+        let pTopOutside = NSPoint(x: ph17Frame.minX + 300, y: ph17Content.maxY - 50)
+        log("SELFTEST PH17d disabledFallthrough overBand=\(probe(pOverDisabled)) expect=none topOutside=\(probe(pTopOutside)) expect=Top")
+        leftRegion.isEnabled = true
+        utilityDocking.setRegion(leftRegion, for: .left)
+
+        // PH18: cross-axis re-dock. Column->row: the palette carries
+        // its column-shaped height, and the row's thickness grows to
+        // it. Row->column: the synced currentWidth grows the column,
+        // and a squeezed member carries its squeezed width on
+        // tear-away. The container is discarded and rebuilt across the
+        // tear/dock cycles, so each read re-binds it.
+        utilityDocking.tearAway(snippets)
+        utilityDocking.dock(inspector, inWindow: window, side: .right, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        inspector.panelView.heightConstant = 200
+        window.contentView?.layoutSubtreeIfNeeded()
+        utilityDocking.tearAway(inspector)
+        utilityDocking.dock(inspector, inWindow: window, side: .top, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph18RowContainer = window.contentView as? DockingContainerView else {
+            log("SELFTEST PH18 no container")
+            return
+        }
+        let ph18RowHeight = ph18RowContainer.sideThickness(for: .top)
+        log("SELFTEST PH18 columnToRow rowHeight=\(ph18RowHeight) carriedHeight=\(ph18RowHeight == 200)")
+        DockOrientation.horizontal.setLengthConstant(130, of: inspector.panelView)
+        window.contentView?.layoutSubtreeIfNeeded()
+        utilityDocking.tearAway(inspector)
+        let ph18FloatingWidth = inspector.panelView.widthConstant
+        utilityDocking.dock(inspector, inWindow: window, side: .right, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph18ColumnContainer = window.contentView as? DockingContainerView else {
+            log("SELFTEST PH18b no container")
+            return
+        }
+        let ph18ColumnWidth = ph18ColumnContainer.sideThickness(for: .right)
+        log("SELFTEST PH18b rowToColumn squeezedFloatW=\(ph18FloatingWidth) colW=\(ph18ColumnWidth) synced=\(inspector.currentWidth) growsToSynced=\(ph18ColumnWidth == 130 && ph18FloatingWidth == 130)")
 
         log("SELFTEST frameBefore=\(frameAtStart) frameAfter=\(window.frame)")
         log("SELFTEST DONE")

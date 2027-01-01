@@ -15,18 +15,20 @@ import AppKit
 
 // MARK: - Dock side
 
-/// The side of a document window a utility is docked on.
-enum DockSide: CaseIterable {
-    case left, right
+/// The side of a document window a utility is docked on. The case
+/// order is the corner-resolution tie order: left, right, top, bottom.
+enum DockSide: Int, CaseIterable {
+    case left, right, top, bottom
 
     /// The side's orientation: the axis its docked palettes stack
-    /// along. Columns (left/right) stack top-down; rows (top/bottom,
-    /// a later phase) stack side by side. Every layout function reads
-    /// its lengths and thicknesses through this descriptor (see
+    /// along. Columns (left/right) stack top-down; rows (top/bottom)
+    /// stack side by side. Every layout function reads its lengths
+    /// and thicknesses through this descriptor (see
     /// `DockOrientation`) so both orientations share one arithmetic.
     var orientation: DockOrientation {
         switch self {
         case .left, .right: .vertical
+        case .top, .bottom: .horizontal
         }
     }
 
@@ -39,6 +41,18 @@ enum DockSide: CaseIterable {
         switch side {
         case .left: .right
         case .right: .left
+        case .top: .bottom
+        case .bottom: .top
+        }
+    }
+
+    /// The side's name for messages and launch-argument keys.
+    var name: String {
+        switch self {
+        case .left: "Left"
+        case .right: "Right"
+        case .top: "Top"
+        case .bottom: "Bottom"
         }
     }
 }
@@ -169,14 +183,17 @@ final class UtilityDocument: NSObject {
 
     // MARK: State transitions
 
-    /// Adopts the docked layout: the palette hands its width to the
-    /// column and takes ownership of its own height (see the ownership
-    /// matrix in `UtilityPanelView.setDockedLayout`). The controller
-    /// calls this before adopting the palette into the column, so the
-    /// palette never enters the tree still claiming a required width.
-    func markDocked() {
+    /// Adopts the docked layout of the given side's axis: a column
+    /// hands its width to the column and takes ownership of its own
+    /// height; a row takes ownership of its own width and hands its
+    /// height to the row (see the ownership matrix in
+    /// `UtilityPanelView.setDockedLayout`). The controller calls this
+    /// before adopting the palette into the side's view, so the
+    /// palette never enters the tree still claiming the wrong
+    /// dimension.
+    func markDocked(in side: DockSide) {
         isDocked = true
-        panelView.setDockedLayout(true)
+        panelView.setDockedLayout(side.orientation == .vertical ? .column : .row)
     }
 
     /// Adopts the floating layout: the panel window owns the height
@@ -186,7 +203,7 @@ final class UtilityDocument: NSObject {
     func markFloating() {
         isDocked = false
         setCollapsed(false)
-        panelView.setDockedLayout(false)
+        panelView.setDockedLayout(.floating)
     }
 
     /// Collapses a docked palette to its header, or expands it back.

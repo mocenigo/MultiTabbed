@@ -221,6 +221,14 @@ final class UtilityChevronButton: NSButton {
     }
 }
 
+/// The palette's host state, which decides the size-ownership
+/// ladder (see `UtilityPanelView.setDockedLayout`).
+enum PanelLayout {
+    case floating
+    case column
+    case row
+}
+
 // MARK: - Panel view
 
 /// The shared content of a utility: a draggable header above its
@@ -234,12 +242,15 @@ final class UtilityChevronButton: NSButton {
 /// | state    | width                             | height                            |
 /// |----------|-----------------------------------|-----------------------------------|
 /// | floating | palette width constraint, required | the panel window (this yields, 250) |
-/// | docked   | the column's pins (this yields, 250) | palette height constraint, 999    |
+/// | column   | the column's pins (this yields, 250) | palette height constraint, 999    |
+/// | row      | palette width constraint, 999      | the row's pins (this yields, 250)  |
 ///
 /// The constants carry the shaped sizes across state changes: the
 /// floating height a palette was resized to becomes its docked height,
 /// and vice versa. Collapse is a local constant change to the header
-/// extent.
+/// extent — a column-only affordance; the chevron stays hidden while
+/// docked in a row, so no collapse semantics exist there (Phase D's
+/// rail owns that).
 @MainActor
 final class UtilityPanelView: NSView {
 
@@ -279,7 +290,6 @@ final class UtilityPanelView: NSView {
     /// while floating (right after the close button).
     private var titleLeadingAfterChevron: NSLayoutConstraint?
     private var titleLeadingAfterClose: NSLayoutConstraint?
-    private var isDockedLayout = false
     /// Whether the palette is collapsed to its header (docked only).
     private(set) var isCollapsed = false
     /// The expanded height restored after a collapse.
@@ -358,8 +368,18 @@ final class UtilityPanelView: NSView {
 
         // The scroll view's vertical pins live in stored properties:
         // a collapsed palette deactivates them (see applyCollapse).
+        // They are created at priority 999 rather than required: in
+        // a row squeezed below roughly its header's demands, the
+        // required pair crossed the header's pins and conflicted —
+        // at 999 the scroll view yields and simply scrolls instead
+        // (tiny rows degrade, never conflict). In columns and floating
+        // panels heights floor at 44 pt everywhere except collapse,
+        // which deactivates the pair outright, so the pair never
+        // actually yields there — the change is behavior-neutral.
         let scrollViewTop = scrollView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 6)
+        scrollViewTop.priority = .init(999)
         let scrollViewBottom = scrollView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -resizeStripHeight)
+        scrollViewBottom.priority = .init(999)
         scrollViewTopConstraint = scrollViewTop
         scrollViewBottomConstraint = scrollViewBottom
 
@@ -430,36 +450,50 @@ final class UtilityPanelView: NSView {
         set { widthConstraint.constant = newValue.rounded() }
     }
 
+    /// The docked layout is column- or row-shaped; a floating palette
+    /// shows the floating layout.
+    private var dockedLayout: PanelLayout = .floating
+
     /// A docked panel needs the full separator edge against the
     /// document background. A floating one has no border, like a
     /// standard window: its shadow alone defines the edge. The
     /// priority flip hands size ownership between the panel window
-    /// and the column.
-    func setDockedLayout(_ docked: Bool) {
-        isDockedLayout = docked
+    /// and the side view's pins (column or row).
+    ///
+    /// The chevron exists only while docked in a COLUMN: a row-docked
+    /// palette keeps it hidden — the explicit row case, not the
+    /// axis-blind "docked shows it" rule, which would show it (Phase
+    /// D's rail unhides it). Hidden also makes it unclickable, so no
+    /// collapse semantics can run in a row.
+    func setDockedLayout(_ layout: PanelLayout) {
+        dockedLayout = layout
+        let docked = layout != .floating
         layer?.borderWidth = docked ? 1 : 0
-        // The chevron exists only while docked; the title slides to
-        // whichever neighbor is in play. The outgoing pin comes off
-        // first in both directions — docking and tearing away alike:
-        // with both pins active the title would be pinned to two
-        // places at once, a transition a synchronous solve can catch
-        // mid-flight.
-        chevronButton.isHidden = !docked
-        if docked {
+        // The title slides to whichever neighbor is in play: after the
+        // chevron while column-docked, right after the close button
+        // while floating — and in a row too, where the hidden chevron
+        // would leave its 18 pt gap in front of the title. The
+        // outgoing pin comes off first in every direction — with both
+        // pins active the title would be pinned to two places at once,
+        // a transition a synchronous solve can catch mid-flight.
+        chevronButton.isHidden = layout != .column
+        if layout == .column {
             titleLeadingAfterClose?.isActive = false
             titleLeadingAfterChevron?.isActive = true
         } else {
             titleLeadingAfterChevron?.isActive = false
             titleLeadingAfterClose?.isActive = true
         }
-        // Ownership handover: floating -> the panel window owns both
-        // dimensions (its required edge pins beat these); docked -> the
-        // height constraint owns the palette's height and the column
-        // owns its width.
-        widthConstraint.priority = docked ? .init(250) : .required
-        heightConstraint.priority = docked ? .init(999) : .init(250)
+        // Ownership handover, the three-state ladder:
+        // floating -> the panel window owns both dimensions (its
+        // required edge pins beat these); column -> the height
+        // constraint owns the palette's height and the column owns
+        // its width; row -> the width constraint owns the palette's
+        // width and the row owns its height.
+        widthConstraint.priority = layout == .floating ? .required : (layout == .column ? .init(250) : .init(999))
+        heightConstraint.priority = layout == .floating ? .init(250) : (layout == .column ? .init(999) : .init(250))
         // The grips exist only while floating; a docked palette
-        // resizes through the column's dividers.
+        // resizes through its side's dividers.
         updateTrackingAreas()
     }
 
@@ -482,7 +516,7 @@ final class UtilityPanelView: NSView {
     /// while floating; while docked, all resizing belongs to the
     /// column's dividers.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        if !isDockedLayout, bounds.width > 0, bounds.height > 0 {
+        if dockedLayout == .floating, bounds.width > 0, bounds.height > 0 {
             let inBottomStrip = point.y > bounds.height - resizeStripHeight
             let inSideStrip = point.y > headerHeight + 6
                 && (point.x < edgeGripWidth || point.x > bounds.width - edgeGripWidth)
@@ -498,7 +532,7 @@ final class UtilityPanelView: NSView {
     override func mouseDown(with event: NSEvent) {
         let location = convert(event.locationInWindow, from: nil)
 
-        if !isDockedLayout {
+        if dockedLayout == .floating {
             if location.y > bounds.height - resizeStripHeight {
                 runFloatingResize(with: event)
                 return
@@ -624,7 +658,7 @@ final class UtilityPanelView: NSView {
 
         // The grips exist only while floating; docked palettes resize
         // through the column's dividers.
-        guard !isDockedLayout else { return }
+        guard dockedLayout == .floating else { return }
 
         func addGrip(_ rect: NSRect) {
             let area = NSTrackingArea(
