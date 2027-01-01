@@ -4,7 +4,7 @@
 ![License](https://img.shields.io/github/license/mocenigo/MultiTabbed.svg?style=flat)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg?style=flat)
 
-<video src="https://github.com/user-attachments/assets/4d7217b9-280a-48eb-8f74-2d9c8d007f0f" controls muted></video>
+https://github.com/user-attachments/assets/4d7217b9-280a-48eb-8f74-2d9c8d007f0f
 
 A macOS demo app that shows three things you can build on top of `NSWindow`, none of them needing `NSDocument`:
 
