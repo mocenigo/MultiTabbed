@@ -531,10 +531,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // -DockingDividerStyle launch argument — one write, before
         // anything docks, while no container exists to relayout;
         // the D3b arms below switch to the single style themselves.
-        // The spacing and line-width knobs are inert in the double
-        // style, so they need no forcing (their arms read the live
-        // knobs and set their own values), and the bore-width arms
-        // already read the live knob.
+        // The spacing and line-width arms read the knobs before
+        // they set their own values, so the suite pins all three:
+        // the payloads stay byte-identical under any of the three
+        // D3b launch arguments. The bore-width arms already read
+        // the live knob.
+        utilityDocking.setDividerSpacing(8)
+        utilityDocking.setDividerLineWidth(1)
         utilityDocking.setDividerStyle(.doubleLine)
         // The column's width after each dock, against the palettes'
         // shaped and solved widths: the column must equal the widest
