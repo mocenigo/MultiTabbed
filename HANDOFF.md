@@ -23,6 +23,17 @@ history; the design itself lives in `FOUR-SIDE-DOCKING-PLAN.md`
 - The four-side plan was designed and reviewed iteratively by three
   reviewer agents until all approved (round 11); the user settled the
   four open decisions (plan section 6). Plan commits through `a14d69c`.
+- **Phase B (rows) is implemented, self-test-verified, and approved
+  by all three reviewers** (implementation `b9ca171`; the review loop
+  ran three rounds — round 1 found the hit-test coordinate-space
+  defect that deadened the right column and top row, the missing
+  strip reserves in both thickness writers, and the resize-path
+  equality gap; round 2 the unrecovered over-committed opposite
+  column, a false doc claim, and the self-test's live-mouse exposure;
+  round 3 approved with no findings on the same tree. Fixes:
+  `9d8b134`, `7789eb1`. The self-test gained PH14–PH19, the EQ row
+  arm, the canonical-geometry pin, and the mouse guard). Phase B's
+  UI-test stage — the checklist mirrors below — is next.
 - **Phase A (axis refactor, no behavior change) is implemented,
   self-test-verified, and approved by all three reviewers** (commit
   `c6c25a7`; the review loop ran three rounds — round 1 found the
@@ -121,8 +132,9 @@ Still owed by Phase A per the plan: the full S0–S9 checklist re-run
    (approved round 3, closure `b5195f7`).
 2. ~~The automated UI test stage (the S0–S9 checklist below)~~ —
    done (all steps passed; see "S0–S9 run results").
-3. Phase B (rows) per plan section 5 — implement, run the
-   three-reviewer loop until all approve, then its own UI-test pass.
+3. Phase B (rows) per plan section 5 — ~~implement, run the
+   three-reviewer loop~~ done (approved round 3 at `7789eb1`); its
+   own UI-test pass (the mirrors below) is next.
 4. Phases C (carving order), D (the rail), E (README/API/HANDOFF).
 
 ## The S0–S9 checklist (the base suite; phase mirrors extend it)
