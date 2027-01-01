@@ -202,10 +202,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // wide, content 442 tall): pin it, so a frame left behind
         // by state restoration — a manual resize, a probe's
         // over-demand — cannot shift the width-dependent
-        // expectations.
+        // expectations. The window also ignores the mouse for the
+        // run's duration (the self-test is fully programmatic): a
+        // concurrent agent's synthetic drag must not move the frame
+        // the stability assertion reads.
         window.setFrame(
             NSRect(origin: window.frame.origin, size: NSSize(width: 656, height: 510)),
             display: true)
+        window.ignoresMouseEvents = true
+        defer { window.ignoresMouseEvents = false }
         // The column's width after each dock, against the palettes'
         // shaped and solved widths: the column must equal the widest
         // palette exactly — never a few points more.
@@ -574,6 +579,42 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let ph18ColumnWidth = ph18ColumnContainer.sideThickness(for: .right)
         log("SELFTEST PH18b rowToColumn squeezedFloatW=\(ph18FloatingWidth) colW=\(ph18ColumnWidth) synced=\(inspector.currentWidth) growsToSynced=\(ph18ColumnWidth == 130 && ph18FloatingWidth == 130)")
+
+        // PH19: the pair rebalance (round 2's residual over-demand):
+        // a column docked over-wide against an empty opposite is
+        // legal on its own; the next dock into that opposite
+        // rebalances the pair — the newcomer claims its width first,
+        // the over-committed opposite gives back (never below the
+        // member-viable floor), and the row's inset ends never
+        // demand a negative extent. PH18b leaves the container
+        // empty; the over-wide dock rebuilds it, and the probe tears
+        // both columns away at the end.
+        utilityDocking.tearAway(inspector)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph19InspectorWidth = inspector.panelView.widthConstant
+        let ph19SnippetsWidth = snippets.panelView.widthConstant
+        inspector.panelView.widthConstant = 700
+        inspector.currentWidth = 700
+        utilityDocking.dock(inspector, inWindow: window, side: .right, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ph19 = window.contentView as? DockingContainerView else {
+            log("SELFTEST PH19 no container")
+            return
+        }
+        let ph19OverWide = ph19.sideThickness(for: .right)
+        utilityDocking.dock(snippets, inWindow: window, side: .left, at: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let ph19Left = ph19.sideThickness(for: .left)
+        let ph19Right = ph19.sideThickness(for: .right)
+        let ph19Row = ph19.debugSideFrame(for: .top)
+        log("SELFTEST PH19 pairRebalance overWide=\(ph19OverWide) left=\(ph19Left) right=\(ph19Right) overWideCapped=\(ph19OverWide == ph19.bounds.width - 8) newcomerKept=\(ph19Left == ph19SnippetsWidth) oppositeGaveBack=\(ph19Right == ph19.bounds.width - 16 - ph19SnippetsWidth) oppositeAboveFloor=\(ph19Right >= 120) rowNonNegative=\(ph19Row.width >= 0)")
+        utilityDocking.tearAway(inspector)
+        utilityDocking.tearAway(snippets)
+        inspector.panelView.widthConstant = ph19InspectorWidth
+        inspector.currentWidth = ph19InspectorWidth
+        snippets.panelView.widthConstant = ph19SnippetsWidth
+        snippets.currentWidth = ph19SnippetsWidth
+        window.contentView?.layoutSubtreeIfNeeded()
 
         log("SELFTEST frameBefore=\(frameAtStart) frameAfter=\(window.frame)")
         log("SELFTEST DONE")

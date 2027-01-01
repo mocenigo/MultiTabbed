@@ -859,6 +859,12 @@ final class DockingContainerView: NSView {
     /// The document content keeps at least this much room between the
     /// docked rows — vertically (the plan's constant).
     private static let minimumMainHeight: CGFloat = 120
+    /// A member-filled column stays viable above this width — the
+    /// same 120 a column's thickness never squeezes below of its own
+    /// accord (see thicknessMinimum); at or under it the member's
+    /// own required pins conflict. The pair rebalance floors the
+    /// opposite column's give-back here.
+    private static let minimumColumnFloor: CGFloat = 120
 
     /// One end's flush/inset pin pair — exactly one variant active
     /// ever. Two active variants would pin one edge to two different
@@ -1340,12 +1346,15 @@ final class DockingContainerView: NSView {
     /// content keeps at least a strip of its own when the window has
     /// room (200 pt between columns, 120 pt between rows) — and the
     /// side never demands more than the window holds. When the widest
-    /// palette's floor outgrows that strip, the window-holds cap wins
-    /// (the palette overflows masked; its squeeze then syncs the
-    /// floor back down). A column's cap also reserves the rows' inset
-    /// strips — the same reserve `grow` applies — or the row's
-    /// required end pins would over-demand the container and the
-    /// engine would grow the window to fit (invariant 1).
+    /// palette's floor outgrows the capped space, the window-holds cap
+    /// wins — the palette overflows masked. The floor itself stays at
+    /// the palette's shaped width (only row members' length writes and
+    /// the floating grips sync currentWidth; a column's writes never
+    /// touch it), so the cap keeps winning at every later write — no
+    /// ratchet. A column's cap also reserves the rows' inset strips —
+    /// the same reserve `grow` applies — or the row's required end
+    /// pins would over-demand the container and the engine would grow
+    /// the window to fit (invariant 1).
     func setSideThickness(_ thickness: CGFloat, for side: DockSide) {
         let axis = side.orientation
         let documents = self.documents(for: side)
@@ -1602,10 +1611,33 @@ final class DockingContainerView: NSView {
         // flush, so a row's own cap needs no reserve.
         let opposite = DockSide.opposite(of: side)
         let other = sideThickness(for: opposite)
+        let extent = axis.thickness(of: self)
+        if axis == .vertical, !documents(for: opposite).isEmpty {
+            // The pair rebalance: the opposite column may be
+            // over-committed from its own dock against an empty near
+            // side — capped then at the whole window less its strip,
+            // which no second column can join. The newcomer claims
+            // first (the newcomer's dock is the reason the budget
+            // changed), the opposite gives back whatever the window
+            // cannot hold for both, never below the 120 floor a
+            // member-filled column stays viable above (below it the
+            // member's own required pins conflict — a 0-width band
+            // cannot hold a palette). The write bypasses
+            // setSideThickness deliberately: this is the one place
+            // the opposite's shaped-width floor must lose.
+            let budget = max(extent - 2 * ColumnDividerView.hitWidth, 0)
+            let claim = min(desired, max(budget - Self.minimumColumnFloor, 0))
+            let oppositeCap = max(budget - claim, 0)
+            if other > oppositeCap {
+                thicknessConstraint(for: opposite).constant = oppositeCap
+            }
+            constraint.constant = claim
+            return
+        }
         let reservedStrips = axis == .vertical
             ? ColumnDividerView.hitWidth * (documents(for: opposite).isEmpty ? 1 : 2)
             : 0
-        constraint.constant = min(desired, max(axis.thickness(of: self) - other - reservedStrips, 0))
+        constraint.constant = min(desired, max(extent - other - reservedStrips, 0))
     }
 
     private func updateSideVisibility() {
