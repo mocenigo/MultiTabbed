@@ -101,6 +101,55 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 break
             }
         }
+        // The band dividers' channel through the same route:
+        // DockingDividerBoreWidth as a number, DockingDividerBoreColor
+        // as "r,g,b" components in 0...1 or a hex RRGGBB string.
+        // Absent keys keep the defaults — the window background's
+        // 1 pt bore.
+        var boreWidth: CGFloat?
+        if let object = defaults.object(forKey: "DockingDividerBoreWidth") {
+            if let number = object as? NSNumber {
+                boreWidth = number.doubleValue
+            } else if let string = object as? String, let value = Double(string) {
+                boreWidth = value
+            }
+        }
+        if boreWidth != nil || defaults.object(forKey: "DockingDividerBoreColor") != nil {
+            var color = utilityDocking.dividerBoreColor
+            if let raw = defaults.string(forKey: "DockingDividerBoreColor"),
+               let parsed = parseDividerBoreColor(raw) {
+                color = parsed
+            }
+            utilityDocking.setDividerBore(
+                color: color,
+                width: boreWidth ?? utilityDocking.dividerBoreWidth)
+        }
+        // The seam and trailing-handle pills through the same route:
+        // DockingDividerHandles NO hides them (the strips stay).
+        if defaults.object(forKey: "DockingDividerHandles") != nil {
+            utilityDocking.setDividerHandlesVisible(
+                defaults.bool(forKey: "DockingDividerHandles"))
+        }
+    }
+
+    /// The demo's parsing for DockingDividerBoreColor: "r,g,b"
+    /// components in 0...1, or a hex RRGGBB string (with or without a
+    /// leading #). A value that parses to neither leaves the bore's
+    /// color alone.
+    private func parseDividerBoreColor(_ raw: String) -> NSColor? {
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        if text.contains(",") {
+            let parts = text.split(separator: ",")
+                .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard parts.count == 3 else { return nil }
+            return NSColor(srgbRed: parts[0], green: parts[1], blue: parts[2], alpha: 1)
+        }
+        let hex = text.hasPrefix("#") ? String(text.dropFirst()) : text
+        guard hex.count == 6, let value = UInt64(hex, radix: 16) else { return nil }
+        return NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+                       green: CGFloat((value >> 8) & 0xFF) / 255,
+                       blue: CGFloat(value & 0xFF) / 255,
+                       alpha: 1)
     }
 
     /// Dock ▸ Toggle Left Docking (Debug): flips the left region's
@@ -140,6 +189,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 menuItem.title = "Show Status Bar"
             }
+        }
+        if menuItem.action == #selector(toggleDividerHandles(_:)) {
+            menuItem.state = utilityDocking.dividerHandlesVisible ? .on : .off
         }
         return true
     }
@@ -217,7 +269,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             viewMenu.addItem(item)
         }
+        let handlesItem = NSMenuItem(
+            title: "Show Divider Handles",
+            action: #selector(AppDelegate.toggleDividerHandles(_:)),
+            keyEquivalent: "")
+        handlesItem.target = self
+        handlesItem.state = utilityDocking.dividerHandlesVisible ? .on : .off
+        let index = viewMenu.items.firstIndex(where: { $0.title == "Show Status Bar" })
+            ?? viewMenu.items.count
+        viewMenu.insertItem(handlesItem, at: index + 1)
     }
+
+    /// View ▸ Show/Hide Divider Handles: toggles the grip pills on
+    /// the seams and the trailing handles — global, unlike the
+    /// status bar's per-window toggle: the controller's stored knob
+    /// applies to every window's container, and the strips stay
+    /// grabbable either way.
+    @IBAction func toggleDividerHandles(_ sender: Any?) {
+        let visible = !utilityDocking.dividerHandlesVisible
+        utilityDocking.setDividerHandlesVisible(visible)
+        if let item = sender as? NSMenuItem {
+            item.state = visible ? .on : .off
+        }
+    }
+
 
     /// View ▸ Show/Hide Status Bar: toggles the key window's status
     /// bar. Per window by design: the action and its validation read
@@ -493,7 +568,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let ph14Inset = ph14.debugSideFrame(for: .top)
         let ph14ColumnWidth = ph14.sideThickness(for: .left)
         let ph14MemberWidth = inspector.panelView.widthConstant
-        log("SELFTEST PH14b columnDocked colW=\(ph14ColumnWidth) minX=\(ph14Inset.minX) width=\(ph14Inset.width) inset=\(ph14Inset.minX == ph14ColumnWidth + 8) member=\(ph14MemberWidth) refitToExtent=\(ph14MemberWidth == ph14Inset.width - PaletteDividerView.dividerHeight) synced=\(inspector.currentWidth == ph14MemberWidth)")
+        let ph14BandInset = utilityDocking.dividerBoreWidth
+        log("SELFTEST PH14b columnDocked colW=\(ph14ColumnWidth) minX=\(ph14Inset.minX) width=\(ph14Inset.width) inset=\(ph14Inset.minX == ph14ColumnWidth + ph14BandInset) member=\(ph14MemberWidth) refitToExtent=\(ph14MemberWidth == ph14Inset.width - PaletteDividerView.dividerHeight) synced=\(inspector.currentWidth == ph14MemberWidth)")
         // The resize-path equality check in a row-docked state — the
         // horizontal arm of the length arithmetic (the row's derived
         // extent subtracts the inset strips) never runs in the
@@ -746,7 +822,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let ph20RowAfter = ph20.debugSideFrame(for: .top)
         let ph20ColumnAfter = ph20.debugSideFrame(for: .left)
         let ph20GapClosed = snippets.panelView.frame.minY == ph20SnippetsRestingY
-        log("SELFTEST PH20b restructured rowFullWidth=\(ph20RowAfter.minX == 0 && ph20RowAfter.width == ph20.bounds.width) columnTopInset=\(ph20ColumnAfter.maxY == ph20.bounds.height - ph20RowHeightBefore - RowDividerView.hitWidth) columnHeightSolves=\(ph20ColumnAfter.height == ph20.bounds.height - ph20RowHeightBefore - RowDividerView.hitWidth) gapClosed=\(ph20GapClosed) frameStable=\(window.frame == ph20FrameAtStart) rowH=\(ph20.sideThickness(for: .top)) colW=\(ph20.sideThickness(for: .left)) thicknessKept=\(ph20.sideThickness(for: .top) == ph20RowHeightBefore && ph20.sideThickness(for: .left) == ph20ColumnWidthBefore)")
+        let ph20BandInset = utilityDocking.dividerBoreWidth
+        log("SELFTEST PH20b restructured rowFullWidth=\(ph20RowAfter.minX == 0 && ph20RowAfter.width == ph20.bounds.width) columnTopInset=\(ph20ColumnAfter.maxY == ph20.bounds.height - ph20RowHeightBefore - ph20BandInset) columnHeightSolves=\(ph20ColumnAfter.height == ph20.bounds.height - ph20RowHeightBefore - ph20BandInset) gapClosed=\(ph20GapClosed) frameStable=\(window.frame == ph20FrameAtStart) rowH=\(ph20.sideThickness(for: .top)) colW=\(ph20.sideThickness(for: .left)) thicknessKept=\(ph20.sideThickness(for: .top) == ph20RowHeightBefore && ph20.sideThickness(for: .left) == ph20ColumnWidthBefore)")
         log("SELFTEST EQ PH20 \(ph20.resizePathEqualityDescription())")
         // The return trip.
         utilityDocking.setCarvingOrder(.sidesFirst)

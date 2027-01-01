@@ -269,12 +269,14 @@ untouched by a restructure:
     to the container** (full content height, as today);
   - rows: **top row's top to the container's top; bottom row's bottom
     to the container's bottom**; each row's leading/trailing to the
-    adjacent column's inner edge, **inset by the column divider's
-    hitWidth (8) while that column is non-empty** — the inset clears
-    the divider's grab strip, which spans the full container height
-    and would otherwise sit over the row's edge palettes (round 5:
-    the transpose of the round-1 row-divider finding, applied to the
-    column-divider side of the pair). **The inset is conditional on
+    adjacent column's inner edge, **inset by the column pair's visual
+    extent (the bore width) while that column is non-empty** — the
+    zero-spacing attachment: the end palette's own border row lands
+    exactly on the pair's outer hairline, so the border reinforces
+    the line instead of thickening it, and the pane's body starts
+    flush against the pair. The column's grab strip reaches over the
+    palette's edge invisibly (round 5's transpose, refined: the inset
+    tracks `dividerBoreWidth` — see D3a). **The inset is conditional on
     membership (round 6, all three reviewers)**: an empty column
     takes zero extent *and* hides its divider — a hidden view neither
     draws nor hit-tests, so there is no strip to clear and the band
@@ -293,11 +295,12 @@ untouched by a restructure:
   - column dividers: on the columns' inner edges, **top/bottom to the
     container** (full height, as today);
   - row dividers: on the rows' inner edges (the top row's bottom, the
-    bottom row's top), **leading/trailing inset identically to the
-    row band** (the same conditional variants and handover — the
-    divider's ends clear the column dividers' strips, so **no two
-    grab strips ever overlap** and no 8×8 crossing exists to
-    hit-test-order) — never across a column;
+    bottom row's top), **leading/trailing reaching the adjacent
+    column's inner edge** (the same conditional variants and handover
+    as the band, but anchored to the column's edge, not the band's
+    inset) — their pairs run into the columns' pairs, and the
+    resulting crossing squares are owned by the row strips (the
+    pinned subview order; see D3a's meeting rules);
   - content: leading/trailing to the columns' inner edges (as today);
     **top to the top row's bottom edge; bottom to the bottom row's
     top edge** (replacing today's container top/bottom pins — fact 14's
@@ -305,13 +308,16 @@ untouched by a restructure:
     per policy).
 - `.topBottomFirst`: the exact transpose — rows span the container's
   full width; columns live between the rows' inner edges, **their
-  top/bottom pins carrying the same conditional inset against the
-  row dividers' hitWidths** (two variants per end, deactivate-first
-  handover on the adjacent row's membership change); row dividers
-  span the full width; column dividers live between the rows' inner
-  edges, **inset identically to the columns**; content top/bottom to
-  the rows' inner edges, leading/trailing to the columns' inner
-  edges.
+  top/bottom pins carrying the same conditional inset as the
+  zero-spacing attachment** — the column band's end sits at the row
+  band's edge plus `dividerBoreWidth`, so the end palette's border
+  lands on the row pair's outer hairline (two variants per end,
+  deactivate-first handover on the adjacent row's membership
+  change); row dividers span the full width; column dividers live
+  between the rows' inner edges, **reaching them flush (constant 0)
+  so their double rules run into the row pairs' edges and every
+  junction closes**; content top/bottom to the rows' inner edges,
+  leading/trailing to the columns' inner edges.
 
 Uniform rule behind both policies: **the policy's bullets above are
 the complete pin assignment** — each side takes the extent the policy
@@ -326,9 +332,9 @@ rows (or, under `.topBottomFirst`, the columns) join **before** the
 dividers, as the content does, so the strips remain grabbable
 everywhere they cross a perpendicular band. **Among the four dividers
 a fixed order is stated for determinism (column dividers, then row
-dividers)** — with the conditional insets no two strips overlap, so
-the order decides nothing today; it is pinned so an implementer never
-chooses. With empty sides at zero
+dividers)** — the row strips' reach to the columns' edges creates one
+crossing square per junction, and the row strips, added last, own
+those squares: drawn above and hit-tested first. With empty sides at zero
 extent this reduces to today's geometry exactly (fact 14's pins,
 re-derived per axis, the ends flush where the adjacent side is
 empty), so two-sided layouts are pixel-identical under
@@ -398,8 +404,10 @@ policy-blind):
   palette to the right rides along at its rail width. The divider's
   drag arithmetic is **axis-dispatched**: today's `PaletteDividerView`
   (`UtilityDockingLayout.swift`'s seam branch) reads `-dy`, sets the
-  vertical resize cursor, and draws a horizontal grip pill with no
-  side test at all — a row's seam reads `dx`, sets the horizontal
+  vertical resize cursor, and draws a horizontal grip pill when
+  `dividerHandlesVisible` is on (the D3a knob governs every seam and
+  trailing pill; off, only the members' touching borders remain) —
+  a row's seam reads `dx`, sets the horizontal
   resize cursor, and draws a vertical grip pill (the D5a audit lists
   all three).
 - **Trailing handle** past the last palette: grows it into free space
@@ -455,6 +463,56 @@ policy-blind):
   squeezed row — the accepted extreme, where the row keeps height the
   window cannot fit — the palettes degrade to scrolling rather than
   logging a conflict. Phase B ships this change; PH re-runs cover it.
+
+### D3a — The dividers' final look (the user-refined design, verified pixel-by-pixel)
+
+The band dividers carry **double rules**; the seams between stacked
+members keep the **single line + handle**. The palettes' own borders
+are load-bearing throughout: every hairline lands exactly on a
+border row, reinforcing it instead of thickening it.
+
+- **Band dividers** (`RowDividerView`/`ColumnDividerView`): the strip
+  straddles its band's edge — `stripExtent = hitWidth + 1`, the 1 pt
+  reach into the band putting the band-side hairline ON the palettes'
+  own border row; the channel (the bore: `dividerBoreColor`, default
+  the window background) and the outer hairline at `1 + boreWidth`
+  sit on the content side. The end palette's border lands on the
+  outer hairline (the zero-spacing band inset = `dividerBoreWidth`),
+  so the pane's body starts flush against the pair; the grab strip
+  reaches over the palette's edge invisibly — in drawing. The
+  hit-test follows the drawing bounds, so the strip's grab covers
+  the end palette's edge up to `hitWidth − dividerBoreWidth` deep;
+  clicks there start a divider drag, the settled trade of the
+  zero-spacing attachment.
+- **Junctions close as pipe elbows**: at an inset end both hairlines
+  stop at `1 + boreWidth` — the outer stops on the perpendicular
+  pair's outer hairline, the band-side stays out of the perpendicular
+  pipe's channel — while the bore fill runs the strip's full width
+  and is the mouth that covers the perpendicular pair's outer
+  hairline at the bore's rows. No line crosses another, the bores
+  connect through the chamber, and the bands' own palettes' borders
+  carry the border rows through the corner. The crossing squares are
+  owned by the row strips (the pinned subview order).
+- **The bore API**: `DockingContainerView.dividerBoreColor` /
+  `dividerBoreWidth` (didSets redraw the dividers and move the
+  perpendicular bands' inset ends — the pair's outer hairline moves
+  with the width); `UtilityDockingController.setDividerBore(
+  color:width:)` stores, applies to every installed container, and
+  hands the knobs to fresh ones at install; the demo reads
+  `-DockingDividerBoreColor` ("r,g,b" or hex RRGGBB) and
+  `-DockingDividerBoreWidth`.
+- **Seams and the trailing handle** (`PaletteDividerView`): the
+  members touch edge to edge — their own borders read as the single
+  line between them — and a centered grip pill is the handle; the
+  strip (7 pt, centered straddle) is the grab. The pill's drawing is
+  the container's `dividerHandlesVisible` knob — the controller's
+  `setDividerHandlesVisible(_:)` (stored, applied, inherited at
+  install), the demo's View ▸ Show Divider Handles toggle, and the
+  `-DockingDividerHandles NO` launch argument (the Rust port's
+  established boolean convention: only the literal `NO` hides them);
+  the strips stay grabbable
+  either way. The chain's budgets reserve the handle's own extent
+  (`dividerHeight`) past the last member.
 
 ### D4 — Drop regions, corners, highlight, disabled sides
 
@@ -635,7 +693,8 @@ per-axis dispatch:
 - `ColumnDividerView`'s drag direction and draw line (`:347, :373`);
 - **`PaletteDividerView`'s vertical-only arithmetic** — the seam
   branch's `-dy` drag delta, `resizeUpDown` cursor, and horizontal
-  grip pill carry no side test at all; in a row the seam reads `dx`,
+  grip pill (drawn only when `dividerHandlesVisible` is on, per the
+  D3a knob) carry no side test at all; in a row the seam reads `dx`,
   sets the horizontal cursor, and draws a vertical pill (D3's axis
   dispatch). The **trailing-handle branch** is vertical-only the same
   way: `above.panelView.frame.minY` (`:183`), `column.bounds.height`

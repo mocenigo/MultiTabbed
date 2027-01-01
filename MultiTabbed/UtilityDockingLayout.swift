@@ -299,6 +299,11 @@ final class ZoneHighlightView: NSView {
 @MainActor
 final class PaletteDividerView: NSView {
 
+    /// The seam's own extent: the strip centered on the boundary
+    /// between two stacked members, carrying the grip handle. The
+    /// members touch edge to edge — their own borders read as the
+    /// single line between them — and the chain's budgets reserve
+    /// this extent past the last member for the trailing handle.
     static let dividerHeight: CGFloat = 7
     /// An expanded palette can be squeezed to a sliver, but no further.
     static let minimumPaletteHeight: CGFloat = 44
@@ -458,7 +463,13 @@ final class PaletteDividerView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         // A small centered grip pill marks the divider: horizontal in
-        // a column, vertical in a row.
+        // a column, vertical in a row. The members touch edge to
+        // edge — their own borders read as the single line between
+        // them — so the pill is the only thing the strip draws, and
+        // the container's handles knob turns it off without taking
+        // the grab away (the strip itself stays).
+        guard (superview?.superview as? DockingContainerView)?.dividerHandlesVisible ?? true
+        else { return }
         let grip = axis == .vertical
             ? NSRect(x: bounds.midX - 14, y: bounds.midY - 1.5, width: 28, height: 3)
             : NSRect(x: bounds.midX - 1.5, y: bounds.midY - 14, width: 3, height: 28)
@@ -548,14 +559,23 @@ final class PaletteRowView: NSView {
 
 /// The draggable divider between a docked row and the document
 /// content (the row's counterpart of `ColumnDividerView`): dragging
-/// it vertically resizes the row's height. The separator line is
-/// 1 pt; the view is wider so the line is an easy grab, and a grip
-/// pill appears on hover.
+/// it vertically resizes the row's height. A double rule straddles
+/// the row's edge: the band-side hairline sits on the palettes' own
+/// border row — the strip reaches 1 pt into the band, so the rule
+/// reinforces the border instead of thickening it — with the
+/// container's bore-color channel and the second hairline at
+/// `1 + boreWidth` on the content side; the view is wide so the pair
+/// is an easy grab, hover lights both hairlines, and no grip handle
+/// is drawn.
 @MainActor
 final class RowDividerView: NSView {
 
     /// The divider's grab strip on the content side of the line.
     static let hitWidth: CGFloat = 8
+    /// The strip's full extent: the content-side grab plus the 1 pt
+    /// reach into the band, which lands the band-side hairline on
+    /// the palettes' own border row.
+    static var stripExtent: CGFloat { hitWidth + 1 }
 
     let side: DockSide
     private var hoverTrackingArea: NSTrackingArea?
@@ -598,9 +618,20 @@ final class RowDividerView: NSView {
         hoverTrackingArea = area
     }
 
+    /// The crossing squares' cursor rule: both strips' tracking areas
+    /// fire at a junction (both pairs light — deliberate), but only
+    /// the hit-test owner may set the cursor, so the pointer shape
+    /// always matches the drag a press would start.
+    private func isCursorOwnerAtCurrentMouse() -> Bool {
+        guard let window, let content = window.contentView else { return true }
+        return content.hitTest(window.convertPoint(fromScreen: NSEvent.mouseLocation)) === self
+    }
+
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        NSCursor.resizeUpDown.set()
+        if isCursorOwnerAtCurrentMouse() {
+            NSCursor.resizeUpDown.set()
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -651,37 +682,80 @@ final class RowDividerView: NSView {
         }
     }
 
+    /// Whether the strip's given horizontal end anchors to a
+    /// perpendicular band's edge (inset) rather than the container's
+    /// own edge (flush) — read live from the solved frames, so the
+    /// carving policy and the handover state need no mirror.
+    private func isEndInset(leading: Bool) -> Bool {
+        guard let container = superview else { return false }
+        return leading
+            ? frame.minX > container.bounds.minX + 0.5
+            : frame.maxX < container.bounds.maxX - 0.5
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        // The line sits on the row's edge: the view's top edge for a
-        // top row (the strip hangs into the content below the row),
-        // its bottom edge for a bottom row.
-        let lineY = side == .top ? bounds.height - 1 : 0
+        // A double rule straddles the row's edge: the band-side
+        // hairline sits ON the band — the strip reaches 1 pt into it,
+        // landing exactly on the palettes' own border row, so the
+        // rule reinforces the border instead of thickening it — with
+        // the channel's fill and the second hairline at
+        // `1 + boreWidth` on the content side. No grip handle; the
+        // strip itself is the grab.
+        let container = superview as? DockingContainerView
+        let boreWidth = container?.dividerBoreWidth ?? 1
+        let boreColor = container?.dividerBoreColor ?? .windowBackgroundColor
+        // A top row's strip hangs below its band: the border row is
+        // the strip's top edge; a bottom row's strip hangs above its
+        // band: the border row is the strip's bottom edge. This view
+        // is not flipped, so the top edge is `height - 1`.
+        let lineY1 = side == .top ? bounds.height - 1 : 0
+        let boreY = side == .top ? bounds.height - 1 - boreWidth : 1
+        let lineY2 = side == .top ? bounds.height - 2 - boreWidth : 1 + boreWidth
+        // Both hairlines stop at an inset end — a perpendicular
+        // band's pair anchors the strip there: the second stops on
+        // the perpendicular pair's second hairline, and the first
+        // stops short of the perpendicular pipe's channel so no line
+        // crosses it. The border row runs on regardless: the band's
+        // own palettes draw their borders there, and the zero-spacing
+        // band inset puts the end palette's border exactly on the
+        // pair's outer hairline.
+        let stop = 1 + boreWidth
+        let x1min: CGFloat = isEndInset(leading: true) ? stop : 0
+        let x1max: CGFloat = isEndInset(leading: false) ? bounds.width - stop : bounds.width
         (isHovered ? NSColor.secondaryLabelColor : NSColor.separatorColor).setFill()
-        NSRect(x: 0, y: lineY, width: bounds.width, height: 1).fill()
-        if isHovered {
-            // A horizontal grip pill marks the divider as draggable.
-            let grip = NSRect(
-                x: bounds.midX - 14,
-                y: bounds.midY - 1.5,
-                width: 28,
-                height: 3)
-            NSColor.quaternaryLabelColor.setFill()
-            NSBezierPath(roundedRect: grip, xRadius: 1.5, yRadius: 1.5).fill()
-        }
+        NSRect(x: x1min, y: lineY1, width: x1max - x1min, height: 1).fill()
+        // The channel's fill runs the strip's full width: at a
+        // junction it is also the mouth through which the two
+        // channels' bores connect — it covers the perpendicular
+        // pair's second hairline at the bore's row, so the elbow
+        // stays hollow.
+        boreColor.setFill()
+        NSRect(x: 0, y: boreY, width: bounds.width, height: boreWidth).fill()
+        (isHovered ? NSColor.secondaryLabelColor : NSColor.separatorColor).setFill()
+        NSRect(x: x1min, y: lineY2, width: x1max - x1min, height: 1).fill()
     }
 }
 
 // MARK: - Column divider
 
 /// The draggable divider between a docked column and the document
-/// content: dragging it resizes the column. The separator line is
-/// 1 pt; the view is wider so the line is an easy grab, and a grip
-/// pill appears on hover.
+/// content: dragging it resizes the column. A double rule straddles
+/// the column's edge: the band-side hairline sits on the palettes'
+/// own border row — the strip reaches 1 pt into the band, so the
+/// rule reinforces the border instead of thickening it — with the
+/// container's bore-color channel and the second hairline at
+/// `1 + boreWidth` on the content side; the view is wide so the pair
+/// is an easy grab, hover lights both hairlines, and no grip handle
+/// is drawn.
 @MainActor
 final class ColumnDividerView: NSView {
 
     /// The divider's grab strip on the content side of the line.
     static let hitWidth: CGFloat = 8
+    /// The strip's full extent: the content-side grab plus the 1 pt
+    /// reach into the band, which lands the band-side hairline on
+    /// the palettes' own border row.
+    static var stripExtent: CGFloat { hitWidth + 1 }
 
     let side: DockSide
     private var hoverTrackingArea: NSTrackingArea?
@@ -724,9 +798,19 @@ final class ColumnDividerView: NSView {
         hoverTrackingArea = area
     }
 
+    /// The crossing squares' cursor rule, transposed: both pairs
+    /// light at a junction, but only the hit-test owner sets the
+    /// cursor.
+    private func isCursorOwnerAtCurrentMouse() -> Bool {
+        guard let window, let content = window.contentView else { return true }
+        return content.hitTest(window.convertPoint(fromScreen: NSEvent.mouseLocation)) === self
+    }
+
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        NSCursor.resizeLeftRight.set()
+        if isCursorOwnerAtCurrentMouse() {
+            NSCursor.resizeLeftRight.set()
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -779,22 +863,52 @@ final class ColumnDividerView: NSView {
         }
     }
 
+    /// Whether the strip's given vertical end anchors to a
+    /// perpendicular band's edge (inset) rather than the container's
+    /// own edge (flush) — the transpose of `RowDividerView`'s read.
+    /// The view is not flipped, so the top end reads at `maxY`.
+    private func isEndInset(top: Bool) -> Bool {
+        guard let container = superview else { return false }
+        return top
+            ? frame.maxY < container.bounds.maxY - 0.5
+            : frame.minY > container.bounds.minY + 0.5
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        // The line sits on the column's edge: the view's leading edge
-        // for a left column, its trailing edge for a right column.
-        let lineX = side == .left ? 0 : bounds.width - 1
+        // A double rule straddles the column's edge: the band-side
+        // hairline sits ON the band — the strip reaches 1 pt into it,
+        // landing exactly on the palettes' own border row, so the
+        // rule reinforces the border instead of thickening it — with
+        // the channel's fill and the second hairline at
+        // `1 + boreWidth` on the content side. The junction rule is
+        // the transpose of the row divider's: the channel's fill is
+        // the elbow's mouth, the second hairline stops on the
+        // perpendicular pair's second hairline at an inset end. No
+        // grip handle; the strip itself is the grab.
+        let container = superview as? DockingContainerView
+        let boreWidth = container?.dividerBoreWidth ?? 1
+        let boreColor = container?.dividerBoreColor ?? .windowBackgroundColor
+        // A left column's strip hangs right of its band: the border
+        // row is the strip's leading edge; a right column's strip
+        // hangs left of its band: the border row is the strip's
+        // trailing edge.
+        let lineX1 = side == .left ? 0 : bounds.width - 1
+        let boreX = side == .left ? 1 : bounds.width - 1 - boreWidth
+        let lineX2 = side == .left ? 1 + boreWidth : bounds.width - 2 - boreWidth
+        // Both hairlines stop at an inset end — the transpose of the
+        // row divider's junction rule: the second stops on the
+        // perpendicular pair's second hairline, the first stays out
+        // of the perpendicular pipe's channel, and the band's own
+        // palettes' borders carry the border column through.
+        let stop = 1 + boreWidth
+        let y1min: CGFloat = isEndInset(top: false) ? stop : 0
+        let y1max: CGFloat = isEndInset(top: true) ? bounds.height - stop : bounds.height
         (isHovered ? NSColor.secondaryLabelColor : NSColor.separatorColor).setFill()
-        NSRect(x: lineX, y: 0, width: 1, height: bounds.height).fill()
-        if isHovered {
-            // A vertical grip pill marks the divider as draggable.
-            let grip = NSRect(
-                x: bounds.midX - 1.5,
-                y: bounds.midY - 14,
-                width: 3,
-                height: 28)
-            NSColor.quaternaryLabelColor.setFill()
-            NSBezierPath(roundedRect: grip, xRadius: 1.5, yRadius: 1.5).fill()
-        }
+        NSRect(x: lineX1, y: y1min, width: 1, height: y1max - y1min).fill()
+        boreColor.setFill()
+        NSRect(x: boreX, y: 0, width: boreWidth, height: bounds.height).fill()
+        (isHovered ? NSColor.secondaryLabelColor : NSColor.separatorColor).setFill()
+        NSRect(x: lineX2, y: y1min, width: 1, height: y1max - y1min).fill()
     }
 }
 
@@ -861,6 +975,73 @@ final class DockingContainerView: NSView {
     private(set) var rightDocuments: [UtilityDocument] = []
     private(set) var topDocuments: [UtilityDocument] = []
     private(set) var bottomDocuments: [UtilityDocument] = []
+
+    /// The color of the channel between each band divider's pair of
+    /// hairlines — the area between the lines that divide the docks
+    /// from the main viewport. Default: the window background, so
+    /// the channel reads as carved space; any color fills it as a
+    /// visible accent. At a junction the channel's fill is also the
+    /// mouth through which the two channels' bores connect (the pipe
+    /// elbow).
+    var dividerBoreColor: NSColor = .windowBackgroundColor {
+        didSet { setNeedsDisplayOnDividers() }
+    }
+    /// The separation between each band divider's pair of hairlines.
+    /// Default: 1 pt — the tight double rule. The pair's second
+    /// hairline, the channel's fill, and the junction stops all
+    /// derive from it. The container clamps it at 0 — a negative
+    /// width would invert the channel fill and break the elbow
+    /// arithmetic — matching the controller's own clamp.
+    var dividerBoreWidth: CGFloat = 1 {
+        didSet {
+            // The clamp falls through to the redraw: the negative
+            // input still lands the model and the screen on the same
+            // 0-width pair (assigning within didSet does not re-fire
+            // the observer, so the pass must do both itself).
+            if dividerBoreWidth < 0 {
+                dividerBoreWidth = 0
+            }
+            setNeedsDisplayOnDividers()
+            updateBandEndInsets()
+        }
+    }
+    private func setNeedsDisplayOnDividers() {
+        [leftDivider, rightDivider, topRowDivider, bottomRowDivider].forEach {
+            $0.needsDisplay = true
+        }
+    }
+
+    /// Whether the seams' and the trailing handle's grip pills draw.
+    /// The strips remain — they are the grab — only the pill is
+    /// optional (see PaletteDividerView.draw); the members' own
+    /// borders keep the seam's line either way.
+    var dividerHandlesVisible = true {
+        didSet { setNeedsDisplayOnSeamDividers() }
+    }
+    private func setNeedsDisplayOnSeamDividers() {
+        [leftDividers, rightDividers, topDividers, bottomDividers]
+            .forEach { $0.forEach { $0.needsDisplay = true } }
+    }
+
+    /// The perpendicular bands' inset ends against the pairs' outer
+    /// hairlines, with their signs — rebuilt with the structural
+    /// pins, updated when the bore width moves the hairline.
+    private var bandEndInsetPins: [(pin: NSLayoutConstraint, sign: CGFloat)] = []
+
+    /// The bore width moves the pair's outer hairline, and the bands'
+    /// zero-spacing ends follow it: the end palette's border lands on
+    /// that hairline, so the inset is the pair's visual extent. The
+    /// inactive variants' constants update too — a later flip reads
+    /// the current extent.
+    private func updateBandEndInsets() {
+        let inset = dividerBoreWidth
+        for entry in bandEndInsetPins {
+            entry.pin.constant = entry.sign * inset
+        }
+        if !bandEndInsetPins.isEmpty {
+            needsLayout = true
+        }
+    }
 
     private var leftWidthConstraint: NSLayoutConstraint!
     private var rightWidthConstraint: NSLayoutConstraint!
@@ -953,9 +1134,11 @@ final class DockingContainerView: NSView {
         // last (drawn above and hit-tested first), so their grab
         // strips stay grabbable everywhere they cross a perpendicular
         // band. Among the dividers a fixed order, column dividers
-        // then row dividers — with the conditional insets no two
-        // strips overlap, so the order decides nothing; it is pinned
-        // so an implementer never chooses.
+        // then row dividers — the row divider strips reach the
+        // perpendicular bands' edges so their double rules meet, and
+        // that extension creates one crossing square per
+        // junction; the row dividers, added last, own those squares
+        // (hit-tested first) under both carving policies.
         [mainContentView, leftColumn, rightColumn, topRow, bottomRow,
          leftDivider, rightDivider, topRowDivider, bottomRowDivider].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -998,8 +1181,12 @@ final class DockingContainerView: NSView {
         NSLayoutConstraint.deactivate(allEndVariantPins())
         endVariants = [:]
 
-        let columnHit = ColumnDividerView.hitWidth
-        let rowHit = RowDividerView.hitWidth
+        // The band's inset end puts the end palette's own border
+        // row exactly on the pair's outer hairline — the zero-spacing
+        // attachment, the border reinforcing the line instead of
+        // thickening it. The bore width moves that hairline (see
+        // updateBandEndInsets).
+        let bandInset = dividerBoreWidth
 
         switch carvingOrder {
         case .sidesFirst:
@@ -1030,78 +1217,92 @@ final class DockingContainerView: NSView {
                 mainContentView.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
                 mainContentView.topAnchor.constraint(equalTo: topRow.bottomAnchor),
                 mainContentView.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
-                // The column dividers sit on the content side of
-                // their column's edge, like native split view
-                // dividers — full container height, so their strips
-                // stay grabbable where they cross a row.
-                leftDivider.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
+                // The column dividers straddle their column's edge:
+                // the grab on the content side, plus a 1 pt reach
+                // into the band that lands the band-side hairline on
+                // the palettes' own border row — the rule reinforces
+                // the border instead of thickening it. Full
+                // container height, so the strips stay grabbable
+                // where they cross a row.
+                leftDivider.leadingAnchor.constraint(
+                    equalTo: leftColumn.trailingAnchor, constant: -1),
                 leftDivider.topAnchor.constraint(equalTo: topAnchor),
                 leftDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
-                leftDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
-                rightDivider.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
+                leftDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.stripExtent),
+                rightDivider.trailingAnchor.constraint(
+                    equalTo: rightColumn.leadingAnchor, constant: 1),
                 rightDivider.topAnchor.constraint(equalTo: topAnchor),
                 rightDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
-                rightDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
-                // The row dividers sit on the content side of their
-                // row's inner edge; their leading/trailing ends live
-                // in the end-variant store with the rows' own.
-                topRowDivider.topAnchor.constraint(equalTo: topRow.bottomAnchor),
-                topRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
-                bottomRowDivider.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
-                bottomRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
+                rightDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.stripExtent),
+                // The row dividers straddle their row's inner edge the
+                // same way — the grab on the content side, the 1 pt
+                // reach into the band onto the palettes' border row;
+                // their leading/trailing ends live in the end-variant
+                // store with the rows' own.
+                topRowDivider.topAnchor.constraint(
+                    equalTo: topRow.bottomAnchor, constant: -1),
+                topRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.stripExtent),
+                bottomRowDivider.bottomAnchor.constraint(
+                    equalTo: bottomRow.topAnchor, constant: 1),
+                bottomRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.stripExtent),
             ]
             // Flush: the band's end reaches the container's edge
             // exactly — an empty column takes zero extent and hides
-            // its divider, so there is no grab strip to clear, and a
+            // its divider, so there is no pair to attach to, and a
             // first row dock hugs the window's edge like a first
-            // column dock does. Inset: the end clears the adjacent
-            // column divider's full-height grab strip (the strip
-            // would otherwise sit over the row's end palettes). The
-            // row dividers' ends clear the same strips, so no two
-            // grab strips ever overlap and no 8x8 crossing exists to
-            // hit-test-order.
+            // column dock does. Inset: the band's end sits at the
+            // column pair's outer hairline — the end palette's own
+            // border lands exactly on it (the zero-spacing
+            // attachment), while the column's grab strip reaches over
+            // the palette's edge invisibly; the row DIVIDER strips
+            // reach the column's edge instead — their double rules
+            // run into the column's pair, so every junction closes
+            // as a double-ruled corner. The overlap creates one
+            // crossing square per junction: the row divider strips,
+            // added last, own it deterministically (the pinned
+            // subview order below).
             endVariants[.left] = [
                 EndVariantPair(
                     flush: topRow.leadingAnchor.constraint(equalTo: leadingAnchor),
                     inset: topRow.leadingAnchor.constraint(
-                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                        equalTo: leftColumn.trailingAnchor, constant: bandInset),
                     startsInset: !leftDocuments.isEmpty),
                 EndVariantPair(
                     flush: bottomRow.leadingAnchor.constraint(equalTo: leadingAnchor),
                     inset: bottomRow.leadingAnchor.constraint(
-                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                        equalTo: leftColumn.trailingAnchor, constant: bandInset),
                     startsInset: !leftDocuments.isEmpty),
                 EndVariantPair(
                     flush: topRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
                     inset: topRowDivider.leadingAnchor.constraint(
-                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                        equalTo: leftColumn.trailingAnchor),
                     startsInset: !leftDocuments.isEmpty),
                 EndVariantPair(
                     flush: bottomRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
                     inset: bottomRowDivider.leadingAnchor.constraint(
-                        equalTo: leftColumn.trailingAnchor, constant: columnHit),
+                        equalTo: leftColumn.trailingAnchor),
                     startsInset: !leftDocuments.isEmpty),
             ]
             endVariants[.right] = [
                 EndVariantPair(
                     flush: topRow.trailingAnchor.constraint(equalTo: trailingAnchor),
                     inset: topRow.trailingAnchor.constraint(
-                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                        equalTo: rightColumn.leadingAnchor, constant: -bandInset),
                     startsInset: !rightDocuments.isEmpty),
                 EndVariantPair(
                     flush: bottomRow.trailingAnchor.constraint(equalTo: trailingAnchor),
                     inset: bottomRow.trailingAnchor.constraint(
-                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                        equalTo: rightColumn.leadingAnchor, constant: -bandInset),
                     startsInset: !rightDocuments.isEmpty),
                 EndVariantPair(
                     flush: topRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
                     inset: topRowDivider.trailingAnchor.constraint(
-                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                        equalTo: rightColumn.leadingAnchor),
                     startsInset: !rightDocuments.isEmpty),
                 EndVariantPair(
                     flush: bottomRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
                     inset: bottomRowDivider.trailingAnchor.constraint(
-                        equalTo: rightColumn.leadingAnchor, constant: -columnHit),
+                        equalTo: rightColumn.leadingAnchor),
                     startsInset: !rightDocuments.isEmpty),
             ]
 
@@ -1128,73 +1329,105 @@ final class DockingContainerView: NSView {
                 // their column's edge; their top/bottom ends live in
                 // the end-variant store, like the rows' ends under
                 // `.sidesFirst`.
-                leftDivider.leadingAnchor.constraint(equalTo: leftColumn.trailingAnchor),
-                leftDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
-                rightDivider.trailingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
-                rightDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.hitWidth),
-                // The row dividers sit on the content side of their
-                // row's inner edge and span the container's full
-                // width — the transpose of the column dividers' full
-                // height under `.sidesFirst`.
-                topRowDivider.topAnchor.constraint(equalTo: topRow.bottomAnchor),
+                // The column dividers straddle their column's edge —
+                // the transpose of the row dividers under
+                // `.sidesFirst`; their top/bottom ends live in the
+                // end-variant store, like the rows' ends under
+                // `.sidesFirst`.
+                leftDivider.leadingAnchor.constraint(
+                    equalTo: leftColumn.trailingAnchor, constant: -1),
+                leftDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.stripExtent),
+                rightDivider.trailingAnchor.constraint(
+                    equalTo: rightColumn.leadingAnchor, constant: 1),
+                rightDivider.widthAnchor.constraint(equalToConstant: ColumnDividerView.stripExtent),
+                // The row dividers straddle their row's inner edge the
+                // same way and span the container's full width — the
+                // transpose of the column dividers' full height under
+                // `.sidesFirst`.
+                topRowDivider.topAnchor.constraint(
+                    equalTo: topRow.bottomAnchor, constant: -1),
                 topRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
                 topRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
-                topRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
-                bottomRowDivider.bottomAnchor.constraint(equalTo: bottomRow.topAnchor),
+                topRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.stripExtent),
+                bottomRowDivider.bottomAnchor.constraint(
+                    equalTo: bottomRow.topAnchor, constant: 1),
                 bottomRowDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
                 bottomRowDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
-                bottomRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.hitWidth),
+                bottomRowDivider.heightAnchor.constraint(equalToConstant: RowDividerView.stripExtent),
             ]
             // The columns' and column dividers' top/bottom ends carry
-            // the variants against the row dividers' full-width grab
+            // the variants against the row dividers' full-width
             // strips — the transpose of the `.sidesFirst` store. An
             // empty row takes zero extent and hides its divider, so a
             // non-empty perpendicular band reaches the container's
-            // edge exactly.
+            // edge exactly. The column BANDS sit at the row pair's
+            // outer hairline (the zero-spacing attachment); the
+            // column DIVIDER strips reach the row's edge instead —
+            // the transpose of the meeting rules: the double rules
+            // close every junction, and the row divider strips (full
+            // width here) own the crossing squares through the
+            // pinned subview order.
             endVariants[.top] = [
                 EndVariantPair(
                     flush: leftColumn.topAnchor.constraint(equalTo: topAnchor),
                     inset: leftColumn.topAnchor.constraint(
-                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                        equalTo: topRow.bottomAnchor, constant: bandInset),
                     startsInset: !topDocuments.isEmpty),
                 EndVariantPair(
                     flush: leftDivider.topAnchor.constraint(equalTo: topAnchor),
                     inset: leftDivider.topAnchor.constraint(
-                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                        equalTo: topRow.bottomAnchor),
                     startsInset: !topDocuments.isEmpty),
                 EndVariantPair(
                     flush: rightColumn.topAnchor.constraint(equalTo: topAnchor),
                     inset: rightColumn.topAnchor.constraint(
-                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                        equalTo: topRow.bottomAnchor, constant: bandInset),
                     startsInset: !topDocuments.isEmpty),
                 EndVariantPair(
                     flush: rightDivider.topAnchor.constraint(equalTo: topAnchor),
                     inset: rightDivider.topAnchor.constraint(
-                        equalTo: topRow.bottomAnchor, constant: rowHit),
+                        equalTo: topRow.bottomAnchor),
                     startsInset: !topDocuments.isEmpty),
             ]
             endVariants[.bottom] = [
                 EndVariantPair(
                     flush: leftColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
                     inset: leftColumn.bottomAnchor.constraint(
-                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                        equalTo: bottomRow.topAnchor, constant: -bandInset),
                     startsInset: !bottomDocuments.isEmpty),
                 EndVariantPair(
                     flush: leftDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
                     inset: leftDivider.bottomAnchor.constraint(
-                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                        equalTo: bottomRow.topAnchor),
                     startsInset: !bottomDocuments.isEmpty),
                 EndVariantPair(
                     flush: rightColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
                     inset: rightColumn.bottomAnchor.constraint(
-                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                        equalTo: bottomRow.topAnchor, constant: -bandInset),
                     startsInset: !bottomDocuments.isEmpty),
                 EndVariantPair(
                     flush: rightDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
                     inset: rightDivider.bottomAnchor.constraint(
-                        equalTo: bottomRow.topAnchor, constant: -rowHit),
+                        equalTo: bottomRow.topAnchor),
                     startsInset: !bottomDocuments.isEmpty),
             ]
+        }
+        // The band-end inset pins anchor the bands' own edges — the
+        // zero-spacing attachment the bore width moves (the
+        // divider strips' end pairs meet the perpendicular pair
+        // flush at constant 0 and must never be rewritten). The
+        // stores' orders differ by policy — bands-first under
+        // `.sidesFirst`, band/strip interleaved under
+        // `.topBottomFirst` — so the band pins are selected by
+        // identity, never by position.
+        bandEndInsetPins = []
+        for (side, pairs) in endVariants {
+            let sign: CGFloat = side == .right || side == .bottom ? -1 : 1
+            let bandViews: [NSView] = [topRow, bottomRow, leftColumn, rightColumn]
+            for pair in pairs
+            where (pair.inset.firstItem as? NSView).map(bandViews.contains) == true {
+                bandEndInsetPins.append((pin: pair.inset, sign: sign))
+            }
         }
         NSLayoutConstraint.activate(structuralPins)
     }
@@ -1231,9 +1464,9 @@ final class DockingContainerView: NSView {
     /// frame is stale and the container's own bounds are the one fresh
     /// extent: the container's extent along the side's length axis,
     /// minus the thickness constants of the perpendicular bands the
-    /// carving places beside it, minus the divider grab strip at each
-    /// end whose adjacent perpendicular side is non-empty (a hidden
-    /// divider protects nothing; its end stays flush).
+    /// carving places beside it, minus the pair's visual extent at
+    /// each end whose adjacent perpendicular side is non-empty (a
+    /// hidden divider draws nothing; its end stays flush).
     ///
     /// The carving policy decides which sides read the container's
     /// extent exactly: the carved orientation's bands span the
@@ -1242,14 +1475,15 @@ final class DockingContainerView: NSView {
     /// a row between the columns under `.sidesFirst`, a column
     /// between the rows under `.topBottomFirst` — so their extent is
     /// the container's own less each non-empty carved neighbor's
-    /// thickness constant and its divider's grab-strip inset.
+    /// thickness constant and the zero-spacing band inset the
+    /// neighbor's pair sets.
     private func constantDerivedSideLength(for side: DockSide) -> CGFloat {
         let containerExtent = side.orientation.length(of: self)
         guard side.orientation != carvedOrientation() else { return containerExtent }
         var length = containerExtent
         for neighbor in DockSide.allCases
         where neighbor.orientation != side.orientation && !documents(for: neighbor).isEmpty {
-            length -= sideThickness(for: neighbor) + carvedDividerHitWidth(neighbor.orientation)
+            length -= sideThickness(for: neighbor) + dividerBoreWidth
         }
         return length
     }
@@ -1400,8 +1634,9 @@ final class DockingContainerView: NSView {
     }
 
     /// The grab-strip width the carved orientation's own dividers
-    /// claim — the strips the perpendicular bands' ends inset against
-    /// under the current policy.
+    /// claim on the content side — what the thickness clamps must
+    /// reserve beside each carved band's own divider (the content
+    /// side's grab is unchanged by the 1 pt band reach).
     private func carvedDividerHitWidth(_ axis: DockOrientation) -> CGFloat {
         axis == .vertical ? ColumnDividerView.hitWidth : RowDividerView.hitWidth
     }

@@ -492,6 +492,11 @@ final class UtilityPanelView: NSView {
         // width and the row owns its height.
         widthConstraint.priority = layout == .floating ? .required : (layout == .column ? .init(250) : .init(999))
         heightConstraint.priority = layout == .floating ? .init(250) : (layout == .column ? .init(999) : .init(250))
+        // The floating palette's bottom resize strip is a floating
+        // affordance only; a docked palette resizes through its
+        // side's dividers, so its body runs to its own edge — the
+        // band separator meets the content, not an empty strip.
+        scrollViewBottomConstraint?.constant = docked ? 0 : -resizeStripHeight
         // The grips exist only while floating; a docked palette
         // resizes through its side's dividers.
         updateTrackingAreas()

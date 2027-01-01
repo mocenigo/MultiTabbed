@@ -118,6 +118,15 @@ final class UtilityDockingController {
     /// container at once through the restructure, and to fresh
     /// containers at install (the inheritance rule).
     private(set) var carvingOrder: DockingCarvingOrder = .sidesFirst
+
+    /// The band dividers' channel — the color of the area between
+    /// each pair of hairlines that divide the docks from the main
+    /// viewport (and, at the junctions, the pipe elbows' separation)
+    /// and the pair's spread. Handed to every installed container by
+    /// setDividerBore(color:width:), and to fresh containers at
+    /// install (the inheritance rule).
+    private(set) var dividerBoreColor: NSColor = .windowBackgroundColor
+    private(set) var dividerBoreWidth: CGFloat = 1
     /// Whether a palette drag session is live — the restructure's
     /// deferral trigger (D8): a policy set mid-session stores and
     /// lands at the session's end. The reachable mid-session callers
@@ -342,6 +351,47 @@ final class UtilityDockingController {
         guard pendingCarvingApply else { return }
         pendingCarvingApply = false
         applyCarvingOrderNow()
+    }
+
+    // MARK: Divider bore
+
+    /// Sets the band dividers' channel — the color of the area
+    /// between each pair of hairlines that divide the docks from the
+    /// main viewport (and, at the junctions, the pipe elbows'
+    /// separation) and the pair's spread. Stores immediately and
+    /// hands both knobs to every installed container; fresh
+    /// containers inherit them at install. Display-only — the
+    /// containers' didSets re-draw the dividers — so, unlike the
+    /// carving order, no drag-session deferral is needed. A
+    /// non-finite width keeps the current one.
+    func setDividerBore(color: NSColor, width: CGFloat) {
+        dividerBoreColor = color
+        dividerBoreWidth = width.isFinite ? max(0, width) : dividerBoreWidth
+        for container in containers.values {
+            container.dividerBoreColor = dividerBoreColor
+            container.dividerBoreWidth = dividerBoreWidth
+        }
+    }
+
+    /// The bore knobs' hand-off at install — the inheritance rule: a
+    /// fresh container picks up the controller's stored channel.
+    private func applyDividerBore(to container: DockingContainerView) {
+        container.dividerBoreColor = dividerBoreColor
+        container.dividerBoreWidth = dividerBoreWidth
+    }
+
+    /// Whether the seams' and the trailing handle's grip pills draw —
+    /// the application-level knob behind the demo's View-menu toggle.
+    /// Stored immediately, handed to every installed container, and
+    /// inherited by fresh ones at install; the strips themselves stay
+    /// (they are the grab).
+    private(set) var dividerHandlesVisible = true
+
+    func setDividerHandlesVisible(_ visible: Bool) {
+        dividerHandlesVisible = visible
+        for container in containers.values {
+            container.dividerHandlesVisible = visible
+        }
     }
 
     // MARK: Status bar
@@ -793,12 +843,16 @@ final class UtilityDockingController {
             // budget against zero (the plan's forced-pass discipline
             // for any budget that follows structural change).
             root.layoutSubtreeIfNeeded()
+            applyDividerBore(to: container)
+            container.dividerHandlesVisible = dividerHandlesVisible
             containers[window] = container
             return container
         }
 
         let container = DockingContainerView(
             mainContentView: contentView, carvingOrder: carvingOrder)
+        applyDividerBore(to: container)
+        container.dividerHandlesVisible = dividerHandlesVisible
         window.contentView = container
         containers[window] = container
         return container
