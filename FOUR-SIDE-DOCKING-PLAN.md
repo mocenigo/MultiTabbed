@@ -920,17 +920,14 @@ simultaneously satisfy constraints" lines, the host window's frame
 identical before and after every container-touching step, and the
 self-test's relationships holding at any restored window size.
 
-## 6. Open decisions (recommendations; the user settles)
+## 6. Open decisions — SETTLED by the user (2027-01-01)
 
-1. Collapse in rows: the rail (recommended, fully specified in D6) or
-   the no-chevron fallback? (Round-3 note: with the chevron now
-   hidden for rows in Phase B either way, the fallback is the smaller
-   delta — it keeps Phase B's state forever instead of unhiding with
-   the rail in Phase D.)
-2. Corner resolution as specified in D4 (candidates → nearest window
-   edge → fixed order, disabled bands occupied-not-candidates)? (The
-   round-3 inversion fix realigned the arithmetic with the rule's
-   words, so the decision is settleable as written.)
-3. Default carving order `.sidesFirst`?
-4. `minimumMainHeight = 120`, and the deliberate 44-vs-120 floor
-   asymmetry (D7)?
+1. Collapse in rows: **the rail** (D6's full spec; Phase D ships it —
+   a collapsed row palette becomes a 30 pt rail, expand restores the
+   shaped width, the chevron unhides for row-docked palettes).
+2. Corner resolution: **as specified in D4** — candidates → nearest
+   window edge (smaller distance wins) → fixed order, disabled bands
+   occupied-not-candidates.
+3. Default carving order: **`.sidesFirst`**.
+4. **`minimumMainHeight = 120`**, and the deliberate 44-vs-120 floor
+   asymmetry (D7) stands.
